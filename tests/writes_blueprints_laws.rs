@@ -1167,8 +1167,8 @@ fn markers_after_text(seeded: &str) -> String {
 
 /// The blueprint 7 the site answers with `body`, read through the
 /// plugin's own read: the site's answer and the blueprint. The issue was
-/// edited after it was opened, so the read asks its body's edit too,
-/// answered by the seeded recording of that read.
+/// edited after it was opened, so the read asks its text with the last edit
+/// too, answered by the same text beside the seeded recording of the edit.
 fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
     let mut v: Value = serde_json::from_str(&seeded_7()).expect("json");
     v["body"] = body.into();
@@ -1176,7 +1176,12 @@ fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
     let edit_7 = {
         let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/recorded/rec-widget/g-BodyEdit-7.json");
-        std::fs::read(at).expect("the recording")
+        let edit = std::fs::read(at).expect("the recording");
+        let mut edit: Value = serde_json::from_slice(&edit).expect("json");
+        for part in ["number", "title", "body"] {
+            edit["data"]["repository"]["issue"][part] = v[part].clone();
+        }
+        edit.to_string().into_bytes()
     };
     let mut asked = Vec::new();
     let mut read_host = |op: &str, _: routes::Call| -> Result<reads_issue::Answered, Outcome> {
@@ -1184,7 +1189,7 @@ fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
         Ok(reads_issue::Answered {
             headers: Vec::new(),
             body: match op {
-                reads_issue::BODY_EDIT => edit_7.clone(),
+                reads_issue::ISSUE_TEXT => edit_7.clone(),
                 _ => site.as_bytes().to_vec(),
             },
         })

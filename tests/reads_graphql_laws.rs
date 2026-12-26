@@ -1727,10 +1727,10 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
 /// A body whose last editor deleted their account: the site answers the
 /// version's editor null. The version reads as made by the site's ghost,
 /// of no id, and the history stands; in the batch the other number's
-/// history beside it stands too. The body's own last edit (`BodyEdit`)
+/// history beside it stands too. The body's own last edit (`IssueText`)
 /// with its editor null reads as the ghost alike, never as unedited
 /// (the recorded history with its newest editor made null; composed
-/// from the BodyEdit document's shape; tehas-app/tehas-plugin-github#314).
+/// from the IssueText document's shape; tehas-app/tehas-plugin-github#314).
 #[test]
 fn reads_graphql_a_body_whose_last_editor_is_gone_reads_as_the_ghost_and_the_list_stands() {
     let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
@@ -1756,12 +1756,28 @@ fn reads_graphql_a_body_whose_last_editor_is_gone_reads_as_the_ghost_and_the_lis
         "the other versions keep their editors"
     );
 
-    let edit = br#"{"data":{"repository":{"issue":{"lastEditedAt":"2026-11-21T08:00:00Z","editor":null}}}}"#;
-    let (at, editor) = reads_graphql::body_edit(edit).expect("the body's edit reads");
-    assert!(at.is_some(), "the body was edited");
-    let editor = editor.expect("the ghost, never no one");
+    let edit = br#"{"data":{"repository":{"issue":{"number":8,"title":"t","body":"b","lastEditedAt":"2026-11-21T08:00:00Z","editor":null}}}}"#;
+    let text = reads_graphql::issue_text(edit).expect("the text reads");
+    assert!(text.edited.is_some(), "the body was edited");
+    let editor = text.editor.expect("the ghost, never no one");
     assert_eq!(editor.login, "ghost");
     assert!(editor.id.is_none());
+}
+
+/// A body that no edit time stands beside was never edited: no editor is told
+/// for it, also where the answer names an account in that place.
+#[test]
+fn reads_graphql_a_text_without_an_edit_time_names_no_editor() {
+    let text = |edited: serde_json::Value| {
+        let answer = serde_json::json!({"data": {"repository": {"issue": {
+            "number": 8, "title": "t", "body": "b", "lastEditedAt": edited,
+            "editor": {"__typename": "User", "login": "dev-41", "databaseId": 41}}}}});
+        reads_graphql::issue_text(answer.to_string().as_bytes()).expect("the text reads")
+    };
+    let never = text(serde_json::Value::Null);
+    assert!(never.edited.is_none() && never.editor.is_none());
+    let editor = text("2026-11-21T08:00:00Z".into()).editor;
+    assert_eq!(editor.expect("an editor").id.as_deref(), Some("41"));
 }
 
 /// The files page of a whole list: the files the change carries, with

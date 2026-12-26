@@ -2808,6 +2808,20 @@ fn unknown_names_nothing() {
     }
 }
 
+/// Blueprint 7 at acme/widget, which changed after it was opened: its text
+/// and last edit (`IssueText`) have no recording, so the request is a row
+/// of `tests/replay/NOT_SERVED.md` and answers as the site not reached; the
+/// read fails with it.
+fn replay_edited_blueprint() -> Keys {
+    let depth = wit_site::Depth::Cut(world::DepthCut { notes: 0 });
+    let (got, asked) = replayed_not_served("acme", "widget", serde_json::json!({}), || {
+        Blueprints::default().blueprint("7".to_string(), depth)
+    });
+    assert!(not_reached(&got), "{got:?}");
+    assert_eq!(asked.len(), 1);
+    asked
+}
+
 /// The facts, the remote and blueprint 7 at depth cut of no notes:
 /// each the rest read its recorded exchange answers; the facts and the
 /// remote ask no graphql, and blueprint 7, edited since it was opened,
@@ -2828,26 +2842,16 @@ fn the_rest_reads_of_the_repository_and_the_issue_replay_their_exchanges() {
         remote.expect("the remote"),
         "https://github.com/acme/widget.git"
     );
-    let (blueprint, keys) = replayed("acme", "widget", serde_json::json!({}), || {
-        Blueprints::default().blueprint(
-            "7".to_string(),
-            wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
-        )
-    });
-    let blueprint = blueprint.expect("the blueprint");
-    assert_eq!(blueprint.title, "A fixture ticket");
-    assert!(blueprint.comments.more);
-    assert!(blueprint.edited.is_some());
-    let asked: Vec<(&str, &serde_json::Value)> = keys
+    let asked: Vec<(String, serde_json::Value)> = replay_edited_blueprint()
         .iter()
         .map(|(_, _, body)| {
             (
-                body["operationName"].as_str().unwrap_or_default(),
-                &body["variables"]["number"],
+                body["operationName"].as_str().unwrap_or_default().into(),
+                body["variables"]["number"].clone(),
             )
         })
         .collect();
-    assert_eq!(asked, [("BodyEdit", &serde_json::json!(7))]);
+    assert_eq!(asked, [("IssueText".to_string(), serde_json::json!(7))]);
 }
 
 /// Every graphql exchange of `tests/replay/exchanges.json` is asked
@@ -2909,6 +2913,7 @@ fn every_graphql_exchange_is_asked_by_a_replayed_law() {
 fn every_law_request_no_recording_answers_is_a_row_and_asked() {
     let mut asked = replay_changes_by_number();
     asked.extend(replay_time_filtered());
+    asked.extend(replay_edited_blueprint());
     let rows = super::recorded_transport::not_served_requests();
     assert!(!rows.is_empty(), "no row of the laws' requests");
     let unasked: Vec<_> = rows.iter().filter(|x| !asked.contains(x)).collect();

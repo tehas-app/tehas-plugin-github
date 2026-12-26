@@ -1049,7 +1049,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "blueprints",
         method: "blueprint-edit",
-        operation: "BodyEdit",
+        operation: "IssueText",
     },
     ServedRead {
         port: "blueprints",
@@ -1363,7 +1363,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "work-item-edit",
-        operation: "BodyEdit",
+        operation: "IssueText",
     },
     ServedRead {
         port: "board",
@@ -1444,7 +1444,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "find-marked-edit",
-        operation: "BodyEdit",
+        operation: "IssueText",
     },
     ServedRead {
         port: "tickets",
@@ -1918,11 +1918,12 @@ fn whole(answer: transport::Answer) -> crate::reads_rest::issue::Answered {
 /// The documents the last release does not hold
 /// (`tests/operations/released.json`), which a host whose table lacks them
 /// refuses by its rule of routes.
-const ADDED: [&str; 12] = [
+const ADDED: [&str; 13] = [
     "DeltaIssuesPage",
     "DeltaPullsOldestPage",
     "IssueEventsMoved",
     "IssueEventsLastMoved",
+    "IssueText",
     "OpenWorkEventsMoved",
     "OpenWorkEventsChangesMoved",
     "OpenWorkEventsNotesMoved",

@@ -6,7 +6,7 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "BodyEdit",
+      "IssueText",
       "tickets.notes",
       "IssueCommentEdits",
       "IssueCommentEditsPage"
@@ -22,7 +22,7 @@
     {
       "port": "blueprints",
       "method": "blueprint-edit",
-      "operation": "BodyEdit",
+      "operation": "IssueText",
       "order": 430
     },
     {

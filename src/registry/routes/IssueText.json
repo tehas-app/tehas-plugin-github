@@ -1,5 +1,5 @@
 {
-  "operation": "BodyEdit",
+  "operation": "IssueText",
   "kind": "graphql",
   "method": "POST",
   "path": "/graphql",

@@ -468,11 +468,16 @@ pub fn notes_page(body: &[u8], number: u64, link_base: &str) -> Got<NotesPage> {
 /// makes it by, its author and last editor, its times, and its text
 /// without our markers; the link opens the ticket at the note, the
 /// shape the site gives every comment its anchor. The editor answer is
-/// the one the notes read gives its notes. An edited note the answer
-/// leaves without an editor of an id is refused as a marker: the standing
+/// the one the notes read gives its notes; an edit whose account the site
+/// no longer names is its ghost's. An edited note the answer leaves
+/// without an editor of an id is refused as a marker: the standing
 /// rule vouches no edit the answers leave unaccounted for, so the markers
 /// the reading found stand refused, empty, while the text stands whole
 /// (the find-marked rule, tehas-app/tehas-plugin-github#196).
+///
+/// The text and its last edit come from one answer, and we take it that
+/// GitHub gives the two of one moment there; it is not shown. If it does
+/// not, a stranger's text is given with a trusted account as its editor.
 fn note_of(note: &Value, link_base: &str) -> Option<wit_site::Comment> {
     let id = note
         .get("databaseId")
@@ -486,7 +491,7 @@ fn note_of(note: &Value, link_base: &str) -> Option<wit_site::Comment> {
         Some(at) => Some(reads_graphql::from_iso(at)?),
     };
     let author = actor(note.get("author"))?;
-    let editor = actor(note.get("editor"))?;
+    let editor = actor(note.get("editor"))?.or_else(|| edited.map(|_| reads_graphql::ghost()));
     let (body, markers) = crate::reads_rest::read_markers(raw);
     let vouched = editor.as_ref().is_some_and(|e| e.id.is_some());
     Some(wit_site::Comment {

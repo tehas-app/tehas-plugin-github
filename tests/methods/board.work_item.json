@@ -3,7 +3,7 @@
   "reads": [
     "issues.get",
     "IssueFirst",
-    "BodyEdit",
+    "IssueText",
     "repos.get",
     "IssueEventsLast",
     "IssuesWithClosers",
@@ -32,7 +32,7 @@
   "row_reads": [
     "issues.get",
     "IssueFirst",
-    "BodyEdit",
+    "IssueText",
     "repos.get",
     "IssueEventsLast",
     "IssuesWithClosers",

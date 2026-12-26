@@ -4,7 +4,7 @@
     "tickets.find_marked",
     "tickets.find_marked_issue",
     "tickets.find_marked_comments",
-    "BodyEdit",
+    "IssueText",
     "IssueCommentEdits",
     "IssueCommentEditsPage",
     "identity.permission"

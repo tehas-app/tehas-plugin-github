@@ -6,7 +6,7 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "BodyEdit",
+      "IssueText",
       "tickets.notes",
       "IssueCommentEdits",
       "IssueCommentEditsPage"

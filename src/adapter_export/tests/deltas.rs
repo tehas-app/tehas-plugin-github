@@ -1748,6 +1748,10 @@ fn a_cut_between_changes_of_one_second_loses_none() {
     }
 }
 
+/// The seconds before the `date` of a page of issues in which one touched
+/// waits for a later read: those an answer takes, and one the clocks differ by.
+const HELD: i64 = 11;
+
 /// Numbers by chance, the same for a seed on every run.
 struct Dice(u64);
 
@@ -1863,27 +1867,6 @@ impl Moving {
         alone && self.is_fork(number(words["number"].as_str().expect("a number")) as usize)
     }
 
-    /// The issues the page this question asks for goes past: they stand in
-    /// the second the page before it ended in, and are listed before that end.
-    fn passed_by(&self, request: &Outbound) -> BTreeMap<usize, i64> {
-        let cursor = |(name, words): (String, Value)| {
-            let issues = name.starts_with("DeltaIssues");
-            let word = words["cursor"].as_str().filter(|_| issues)?.to_string();
-            let (second, no) = word[1..].split_once('A')?;
-            Some((second.parse().ok()?, no.parse().ok()?))
-        };
-        let end: Option<(usize, usize)> = match request.path == "/graphql" {
-            true => cursor(question(request)),
-            false => None,
-        };
-        let of_it = |(no, at): (&usize, &usize)| {
-            let (second, last) = end?;
-            let before = self.place(*at, *no) < self.place(second, last);
-            (no % 2 == 1 && *at == second && before).then(|| (*no, self.state(*no)))
-        };
-        self.items.iter().filter_map(of_it).collect()
-    }
-
     /// A change of the site as its list gives it, touched in this second.
     fn change(&self, no: usize, second: usize) -> Value {
         let mut node = match Moving::is_long(no) {
@@ -1896,15 +1879,19 @@ impl Moving {
         node
     }
 
-    /// Whether a change of its last seconds is held back, by the clock of its
-    /// answers.
-    fn holds_back(&self) -> bool {
+    /// Whether an item of its last seconds is held back in the list of the
+    /// issues or of the changes, by the clock of its answers.
+    fn holds_back(&self, issues: bool) -> bool {
         let Clock::By(by) = self.clock else {
             return false;
         };
         let sent = self.now as i64 + by;
-        let mut changes = self.items.iter().filter(|(no, _)| **no % 2 == 0);
-        changes.any(|(_, second)| *second as i64 >= sent - 1)
+        let back = if issues { HELD } else { 1 };
+        let mut items = self
+            .items
+            .iter()
+            .filter(|(no, _)| (**no % 2 == 1) == issues);
+        items.any(|(_, second)| *second as i64 >= sent - back)
     }
 
     /// Some events, some of them in one second, and some in the second of
@@ -2074,7 +2061,8 @@ impl Moving {
 }
 
 /// What a delta gave of its items or comments: the number of each, and the
-/// second it was touched in; for a change its state ([`Moving::state`]).
+/// second it was touched in; for an item its state ([`Moving::state`]), of
+/// which a blueprint tells only how often it was touched.
 type Given = Vec<(usize, i64)>;
 
 /// One read of a delta: its items, its comments, whether more waits, and
@@ -2087,11 +2075,11 @@ fn given_comments(all: &[(String, wit_site::Comment)]) -> Given {
     all.iter().map(one).collect()
 }
 
-const READS: [(&str, Read); 2] = [
+const READS: [(&str, Read); 3] = [
     ("blueprints.delta", |from, bound| {
         let got = Blueprints::default().delta(from, bound)?;
-        // A blueprint of the delta carries no second.
-        let items = got.blueprints.iter().map(|b| (number(&b.no) as usize, 0));
+        let items = got.blueprints.iter();
+        let items = items.map(|b| (number(&b.no) as usize, touches(&b.title)));
         let comments = given_comments(&got.comments);
         Ok((items.collect(), comments, got.more, got.next))
     }),
@@ -2101,13 +2089,57 @@ const READS: [(&str, Read); 2] = [
             let no = number(&c.no) as usize;
             let links = if Moving::is_long(no) { 68 } else { 0 };
             assert_eq!(c.closes.len(), links, "{no}");
-            let state = c.title.rsplit(' ').next().map_or(0, number);
-            (no, 1000 * c.updated + state as i64)
+            (no, 1000 * c.updated + touches(&c.title))
         });
         let comments = given_comments(&got.comments);
         Ok((items.collect(), comments, got.more, got.next))
     }),
+    ("tickets.delta", |from, bound| {
+        let got = Tickets::default().delta(from, bound)?;
+        let items = got.tickets.iter().map(|one| {
+            let no = match &one.digest.key {
+                wit_site::TicketKey::Number(no) | wit_site::TicketKey::Key(no) => number(no),
+            };
+            let state = 1000 * one.digest.updated + touches(&one.digest.title);
+            (no as usize, state)
+        });
+        Ok((items.collect(), Vec::new(), got.more, got.next))
+    }),
 ];
+
+/// How often an item was touched, by its title.
+fn touches(title: &str) -> i64 {
+    title.rsplit(' ').next().map_or(0, number) as i64
+}
+
+/// Whether a read of [`READS`] is of the issues.
+fn of_issues(n: usize) -> bool {
+    n != 1
+}
+
+/// The state of an item of the site as the read `n` gives it.
+fn state_in(site: &Moving, n: usize, no: usize) -> i64 {
+    match n {
+        0 => site.states[&no] as i64,
+        _ => site.state(no),
+    }
+}
+
+/// Runs one read of [`READS`] on what answers it, and gives its requests.
+/// Why the two of the issues stand apart is told at [`on_one_connection`].
+fn on_answers<T>(
+    method: &'static str,
+    answers: impl Fn(&Outbound) -> Result<Answer, Error> + 'static,
+    run: impl FnOnce() -> T,
+) -> (T, Vec<Outbound>) {
+    if method == "code-host.delta" {
+        return answering(method, answers, run);
+    }
+    ANSWERING.with(|held| *held.borrow_mut() = Some(Box::new(answers)));
+    let got = through(Vec::new(), run);
+    ANSWERING.with(|held| held.borrow_mut().take());
+    got
+}
 
 /// Reads a project in motion by many calls, small and large, on a site under
 /// strain that fails now and then and changes while it is read, until it is
@@ -2125,16 +2157,12 @@ fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
     let events = 5 + dice.to(120);
     site.on(&mut dice, events);
     let site = Rc::new(RefCell::new(site));
-    let mut from: [Option<String>; 2] = [None, None];
-    let mut gave: [(Given, Given); 2] = Default::default();
+    let mut from: [Option<String>; 3] = Default::default();
+    let mut gave: [(Given, Given); 3] = Default::default();
     let mut wrong = Vec::new();
     name_the_project();
     crate::wit_shell::told_lines();
     let mut log = Vec::new();
-    // The issues touched between two pages of a call in the second the first
-    // ended in, and listed before that end. The read goes past them until
-    // they change again: tehas-app/tehas-plugin-github#406.
-    let passed: Rc<RefCell<BTreeMap<usize, i64>>> = Rc::default();
     let mut still = 0;
     for step in 0.. {
         let calm = step >= 60;
@@ -2177,7 +2205,6 @@ fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
             let hushed = !calm && dice.hit(40);
             let own = RefCell::new(Dice(dice.next() | 1));
             let (world, asked) = (Rc::clone(&site), Cell::new(0));
-            let passes = Rc::clone(&passed);
             let answers = move |request: &Outbound| {
                 let no = asked.replace(asked.get() + 1);
                 if no >= fails {
@@ -2186,11 +2213,7 @@ fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
                 if no == race {
                     let mut own = own.borrow_mut();
                     let events = 1 + own.to(3);
-                    let before = world.borrow().passed_by(request);
                     world.borrow_mut().on(&mut own, events);
-                    let mut now = world.borrow().passed_by(request);
-                    now.retain(|no, state| before.get(no) != Some(state));
-                    passes.borrow_mut().extend(now);
                 }
                 let world = world.borrow();
                 match hushed && world.is_of_a_fork(request) {
@@ -2200,23 +2223,15 @@ fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
             };
             let word = from[n].clone();
             // One may be touched in the last seconds of the call too.
-            let before = site.borrow().holds_back();
-            let got = match method {
-                "code-host.delta" => answering(method, answers, || read(word, bound)).0,
-                _ => {
-                    ANSWERING.with(|held| *held.borrow_mut() = Some(Box::new(answers)));
-                    let got = through(Vec::new(), || read(word, bound)).0;
-                    ANSWERING.with(|held| held.borrow_mut().take());
-                    got
-                }
-            };
+            let before = site.borrow().holds_back(of_issues(n));
+            let got = on_answers(method, answers, || read(word, bound)).0;
             log.extend(crate::wit_shell::told_lines());
             let Ok((items, comments, more, next)) = got else {
                 moved = true;
                 continue;
             };
             let stands = from[n].as_ref() == Some(&next);
-            let holds = n == 1 && (before || site.borrow().holds_back());
+            let holds = before || site.borrow().holds_back(of_issues(n));
             if more && stands && !holds {
                 wrong.push(format!("seed {seed} {method}: more, and stands at {next}"));
             }
@@ -2239,7 +2254,7 @@ fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
         |had: &[i64], last: i64| had.last() == Some(&last) && had.is_sorted_by(|a, b| a < b);
     let mut late = 0;
     for (n, (method, _)) in READS.into_iter().enumerate() {
-        let own = |no: usize| (no % 2 == 1) == (n == 0);
+        let own = |no: usize| (no % 2 == 1) == of_issues(n);
         for (no, second) in site.items.iter().filter(|(no, _)| own(**no)) {
             let had = times(&gave[n].0, *no);
             // One from a fork is left out where its links had no answer as
@@ -2251,7 +2266,7 @@ fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
                     .filter(|part| part.contains(as_what))
                     .any(|part| part.split([' ', ',', ')', ';']).any(|one| one == word))
             };
-            let came = right(&had, site.state(*no));
+            let came = right(&had, state_in(&site, n, *no));
             late += usize::from(n == 1 && came && named("to be asked for again: "));
             if n == 1 && site.is_fork(*no) && named("left out: ") {
                 if !had.is_sorted_by(|a, b| a < b) {
@@ -2259,18 +2274,15 @@ fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
                 }
                 continue;
             }
-            // Of a blueprint only that it came is known.
-            let known = passed.borrow().get(no) == Some(&site.state(*no));
-            if n == 0 && had.is_empty() && known {
-                continue;
-            }
-            if had.is_empty() || (n == 1 && !came) {
+            if !came {
                 wrong.push(format!(
                     "seed {seed} {method}: item {no} of {second}: {had:?}"
                 ));
             }
         }
-        for (id, (_, second)) in site.remarks.iter().filter(|(_, (no, _))| own(*no)) {
+        // The tickets give no comments.
+        let remarks = site.remarks.iter().filter(|_| n < 2);
+        for (id, (_, second)) in remarks.filter(|(_, (no, _))| own(*no)) {
             let had = times(&gave[n].1, *id);
             if !right(&had, 1_767_225_600 + *second as i64) {
                 wrong.push(format!(
@@ -2834,7 +2846,10 @@ fn read_moving(
         let (got, requests) = answering(method, answers, || read(word, 200));
         let (items, _, more, next) = got.expect("a delta");
         let stands = more && from.as_ref() == Some(&next);
-        assert!(!stands || site.borrow().holds_back(), "stands at {next}");
+        assert!(
+            !stands || site.borrow().holds_back(false),
+            "stands at {next}"
+        );
         assert!(!stands || items.is_empty(), "given, and stands at {next}");
         gave.extend(items);
         asked.push(requests.len());
@@ -3694,6 +3709,112 @@ fn an_answer_that_is_of_no_change_ends_the_questions_and_is_no_try() {
     }
 }
 
+/// Where three changes from forks are kept, a fourth whose question has no
+/// answer either is left out at once, and the log names it. The change behind
+/// it, which nobody has to ask for, comes with the second call at the latest,
+/// and the three come when they are answered.
+#[test]
+fn a_fourth_change_from_a_fork_without_an_answer_is_left_out_and_holds_no_other() {
+    for (kind, untold) in unanswered().into_iter().enumerate() {
+        let mut held = commented(5);
+        (1..=4).for_each(|no| many(&mut held, no, 68, 0, true));
+        held.untold = untold;
+        let mut held = Rc::new(held);
+        let mut had = Through::default();
+        for _ in 0..2 {
+            assert!(one_call(&held, &mut had).expect("a delta"), "{kind}");
+        }
+        assert_eq!(had.changes, [(5, 0)], "{kind}");
+        let kept: Vec<u64> = kept_in(&had.from).iter().map(|(no, _)| *no).collect();
+        assert_eq!(kept, [1, 2, 3], "{kind}");
+        Rc::get_mut(&mut held).expect("the site").untold = Rc::new(|_| None);
+        while one_call(&held, &mut had).expect("a delta") {
+            assert!(had.spent.len() < 5, "{kind}");
+        }
+        had.changes.sort_unstable();
+        assert_eq!(had.changes, [(1, 68), (2, 68), (3, 68), (5, 0)], "{kind}");
+        let named =
+            |line: &&String| line.starts_with("changes left out: 1 (") && line.contains("#4)");
+        assert_eq!(had.log.iter().filter(named).count(), 1, "{:?}", had.log);
+    }
+}
+
+/// Where the first question for the links of a change from a fork is answered
+/// by a sign-in that is over or a limit with its time, the call fails with that
+/// word and the place stays, for as long as it lasts. Then all of them come,
+/// each once.
+#[test]
+fn a_change_from_a_fork_first_met_by_an_answer_of_no_change_fails_the_call() {
+    for (n, untold) in of_no_change().into_iter().enumerate() {
+        let mut held = commented(3);
+        many(&mut held, 2, 68, 0, true);
+        held.untold = untold;
+        let mut held = Rc::new(held);
+        let mut had = Through::default();
+        for _ in 0..2 {
+            let got = one_call(&held, &mut had);
+            let word = match n {
+                0 => matches!(got, Err(wit_site::Outcome::SignedOut)),
+                _ => matches!(got, Err(wit_site::Outcome::Spent(_))),
+            };
+            assert!(word, "{got:?}");
+            assert_eq!((had.from.as_ref(), had.changes.len()), (None, 0));
+        }
+        Rc::get_mut(&mut held).expect("the site").untold = Rc::new(|_| None);
+        assert!(!one_call(&held, &mut had).expect("a delta"));
+        all_of(&had, 0, 3, (2, 68), None);
+    }
+}
+
+/// While a sign-in is over or a limit lasts, a fourth one fails the call with
+/// that word, and the place stays before it. Then all of them come.
+#[test]
+fn a_fourth_change_from_a_fork_met_by_an_answer_of_no_change_waits_with_the_list() {
+    for untold in of_no_change() {
+        let mut held = commented(3);
+        (1..=3).for_each(|no| many(&mut held, no, 68, 0, true));
+        held.untold = unanswered().remove(5);
+        let mut held = Rc::new(held);
+        let mut had = Through::default();
+        assert!(one_call(&held, &mut had).expect("a delta"));
+        let place = had.from.clone();
+        assert_eq!(kept_in(&place).len(), 3);
+        let site = Rc::get_mut(&mut held).expect("the site");
+        site.pulls.extend(held_as(vec![
+            pull(4, "a text", false),
+            pull(5, "a text", false),
+        ]));
+        let last = site.pulls.len();
+        for (n, (touched, text)) in site.pulls.iter_mut().enumerate().skip(last - 2) {
+            *text = text.replace(touched.as_str(), &at(n + 1));
+            *touched = at(n + 1);
+        }
+        many(site, 4, 68, 0, true);
+        site.untold = untold;
+        for _ in 0..2 {
+            assert!(one_call(&held, &mut had).is_err());
+            assert_eq!(had.from, place);
+        }
+        Rc::get_mut(&mut held).expect("the site").untold = Rc::new(|_| None);
+        while one_call(&held, &mut had).expect("a delta") {
+            assert!(had.spent.len() < 7);
+        }
+        had.changes.sort_unstable();
+        let want = [(1, 68), (2, 68), (3, 68), (4, 68), (5, 0)];
+        assert_eq!(had.changes, want);
+    }
+}
+
+/// The answers that are of no change: a sign-in that is over, and a limit with
+/// its time.
+fn of_no_change() -> [Untold; 2] {
+    let limit = [("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", "9")];
+    [
+        Rc::new(|_| Some(answered(401, &[], b"{}"))),
+        Rc::new(move |_| Some(answered(429, &limit, b"{}"))),
+    ]
+}
+
 /// A comment that stands behind the lists in both passes of a call keeps no
 /// change from being asked for again.
 #[test]
@@ -3904,5 +4025,562 @@ fn a_change_on_a_later_page_is_no_first_one() {
             let whole = (past as u64 + 1, 500);
             all_of(&had, past as u64, past as u64 + 3, whole, None);
         }
+    }
+}
+
+// The issues touched while their list is read.
+
+/// What happens on the site before a question of a call, by its place in it.
+type Event = Rc<dyn Fn(usize, &mut Moving)>;
+
+/// What one call of a delta gave: its items and comments, whether it says
+/// more, whether its place is as it was, and what it asked.
+struct Called {
+    items: Given,
+    comments: Given,
+    more: bool,
+    stood: bool,
+    asked: Vec<Outbound>,
+}
+
+/// One call of the read `n` of [`READS`] on the connection of the one before,
+/// with events beside its questions.
+fn one_read(
+    n: usize,
+    site: &Rc<RefCell<Moving>>,
+    (strain, bound): (Strain, u32),
+    from: &mut Option<String>,
+    event: &Event,
+) -> Called {
+    name_the_project();
+    let (world, event) = (Rc::clone(site), Rc::clone(event));
+    let no = Cell::new(0);
+    let answers = move |request: &Outbound| {
+        event(no.replace(no.get() + 1), &mut world.borrow_mut());
+        world.borrow().answer(request, strain)
+    };
+    let (method, read) = READS[n];
+    let word = from.clone();
+    let (got, asked) = on_answers(method, answers, || read(word, bound));
+    let (items, comments, more, next) = got.expect("a delta");
+    let stood = from.replace(next.clone()) == Some(next);
+    Called {
+        items,
+        comments,
+        more,
+        stood,
+        asked,
+    }
+}
+
+fn nothing() -> Event {
+    Rc::new(|_, _| ())
+}
+
+/// The reads of the issues in [`READS`].
+const ISSUES: [usize; 2] = [0, 2];
+
+/// Reads on until a call says that nothing more waits.
+fn read_out(
+    n: usize,
+    site: &Rc<RefCell<Moving>>,
+    strain: Strain,
+    from: &mut Option<String>,
+) -> Given {
+    let mut gave = Vec::new();
+    for _ in 0..100 {
+        LEARNT.set(Default::default());
+        let call = one_read(n, site, (strain, 200), from, &nothing());
+        gave.extend(call.items);
+        if !call.more {
+            return gave;
+        }
+        assert!(!call.stood, "stands at {from:?}");
+    }
+    gave
+}
+
+/// Whether each issue of the site came in its last state, and none twice.
+fn all_came(n: usize, site: &Rc<RefCell<Moving>>, gave: &Given) -> bool {
+    let site = site.borrow();
+    let all = site.items.keys().map(|no| (*no, state_in(&site, n, *no)));
+    let (last, twice) = last_given(gave);
+    !twice && last == all.collect::<Given>()
+}
+
+fn moving(now: usize, lowest_first: bool, clock: Clock) -> Moving {
+    Moving {
+        now,
+        lowest_first,
+        clock,
+        ..Moving::default()
+    }
+}
+
+/// Issues touched before any question of a call, in the second it is read in,
+/// come with a later call in their last state: old ones, a new one, and the
+/// last of the page before, wherever the second lists them. So it is by any
+/// page, whether the answers say when they were sent, are sent as late as an
+/// answer may be, or say it on some of the pages alone.
+#[test]
+fn an_issue_touched_beside_a_question_comes_in_its_last_state() {
+    let dates = [
+        (Clock::By(0), Clock::By(0)),
+        (Clock::By(1), Clock::By(1)),
+        (Clock::By(-1), Clock::By(-1)),
+        (Clock::By(HELD), Clock::By(HELD)),
+        (Clock::By(0), Clock::None),
+        (Clock::By(HELD), Clock::Odd),
+        (Clock::None, Clock::By(0)),
+        (Clock::None, Clock::None),
+    ];
+    let mut wrong = Vec::new();
+    for (n, lowest_first) in ISSUES.into_iter().flat_map(|n| [(n, true), (n, false)]) {
+        for ((first, then), strain) in dates.into_iter().flat_map(|d| PAGES.map(|p| (d, p))) {
+            for (tied, again) in [1, 4, 12].into_iter().flat_map(|t| [(t, false), (t, true)]) {
+                for at in 1..7 {
+                    let mut site = moving(100, lowest_first, first);
+                    for k in 1..=20 {
+                        site.touch(21 + 2 * k, if k > 20 - tied { 100 } else { k });
+                    }
+                    let site = Rc::new(RefCell::new(site));
+                    let event: Event = Rc::new(move |no, site: &mut Moving| {
+                        if no == at {
+                            for no in [1, 23, 91] {
+                                site.touch(no, 100);
+                            }
+                            if again {
+                                // All that stood in the second stand in the next.
+                                site.now = 101;
+                                (0..tied).for_each(|k| site.touch(61 - 2 * k, 101));
+                            }
+                            site.clock = then;
+                        }
+                    });
+                    let mut from = None;
+                    LEARNT.set(Default::default());
+                    let mut gave = one_read(n, &site, (strain, 200), &mut from, &event).items;
+                    site.borrow_mut().now = 150;
+                    site.borrow_mut().clock = Clock::By(0);
+                    gave.extend(read_out(n, &site, strain, &mut from));
+                    if !all_came(n, &site, &gave) {
+                        wrong.push(format!(
+                            "{n} {lowest_first} {first:?} {then:?} {} {tied} {again} {at}",
+                            strain.items
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}: {:?}", wrong.len(), wrong.first());
+}
+
+/// In a project where an issue is touched in every second and others beside
+/// it, each call goes on: it gives of what stood long enough as much as it may
+/// take, the busy issue holds back no other, and once it is left alone it
+/// comes too. Nothing is given twice in one state.
+#[test]
+fn a_project_touched_in_every_second_is_read_on_call_by_call() {
+    for n in ISSUES {
+        let site = Rc::new(RefCell::new(moving(100, true, Clock::By(0))));
+        (0..40).for_each(|k| site.borrow_mut().touch(201 + 2 * k, 10 + k));
+        let (mut from, mut gave) = (None, Vec::new());
+        for k in 0..60 {
+            let now = 100 + k;
+            site.borrow_mut().now = now;
+            for no in [1, 3 + 2 * (k % 29), 101 + 2 * (k / 4)] {
+                site.borrow_mut().touch(no, now);
+            }
+            let call = one_read(n, &site, (PAGES[0], 10), &mut from, &nothing());
+            assert!(call.more, "{now}");
+            gave.extend(call.items.iter().copied());
+            let given = last_given(&gave);
+            assert!(!given.1, "twice at {now}");
+            let site = site.borrow();
+            let old = |at: &usize| (*at as i64) < now as i64 - HELD;
+            let due = site.items.iter().filter(|(_, at)| old(at));
+            let left = due
+                .map(|(no, _)| (*no, state_in(&site, n, *no)))
+                .filter(|one| !given.0.contains(one));
+            // The bound alone leaves one of them for the next call.
+            assert!(call.items.len() == 10 || left.count() == 0, "{now}");
+            assert!(gave.iter().all(|(no, _)| *no != 1));
+        }
+        site.borrow_mut().now += 12;
+        gave.extend(read_out(n, &site, PAGES[0], &mut from));
+        assert!(all_came(n, &site, &gave), "{n}");
+    }
+}
+
+/// A hundred runs in a row, each right behind a touch of an issue, in a project
+/// of hundreds that rest, some of them in one second: every run asks what the
+/// first of them asked, says that one waits, and gives the one touched before
+/// the run before it and none that rests.
+#[test]
+fn a_hundred_runs_behind_a_touch_each_ask_the_same() {
+    for (n, same) in ISSUES.into_iter().flat_map(|n| [(n, true), (n, false)]) {
+        let mut site = moving(1000, true, Clock::By(0));
+        (0..450).for_each(|k| site.touch(1001 + 2 * k, if k < 400 { k } else { 500 }));
+        site.remarks = (0..150).map(|k| (5000 + k, (1001, k))).collect();
+        let site = Rc::new(RefCell::new(site));
+        let mut from = None;
+        LEARNT.set(Default::default());
+        read_out(n, &site, PAGES[0], &mut from);
+        let (mut sizes, mut counts) = (BTreeSet::new(), BTreeSet::new());
+        for run in 0..100 {
+            let now = 2000 + 60 * run;
+            site.borrow_mut().now = now;
+            let no = if same { 1 } else { 1 + 2 * run };
+            site.borrow_mut().touch(no, now);
+            let call = one_read(n, &site, (PAGES[0], 200), &mut from, &nothing());
+            assert!(call.more, "{run}");
+            // The issue of every run is never left alone for long.
+            let want = usize::from(run > 0 && !same);
+            assert_eq!(call.items.len(), want, "{run}");
+            assert!(call.items.iter().all(|(no, _)| *no < 1000), "{run}");
+            counts.insert(call.asked.len());
+            sizes.insert(from.as_ref().map_or(0, String::len) / 64);
+        }
+        assert_eq!(counts, BTreeSet::from([if n == 0 { 3 } else { 2 }]));
+        assert!(sizes.len() < 3, "{sizes:?}");
+    }
+}
+
+/// A comment on an issue that waits is given once: beside its issue, where
+/// both are of one second, in the text it has by then, and before it, where it
+/// is older.
+#[test]
+fn a_comment_on_an_issue_that_waits_comes_once() {
+    let mut site = moving(50, true, Clock::By(0));
+    site.touch(1, 20);
+    let site = Rc::new(RefCell::new(site));
+    let mut from = None;
+    let mut call = |now: usize| {
+        site.borrow_mut().now = now;
+        let call = one_read(0, &site, (PAGES[0], 200), &mut from, &nothing());
+        let own = call.comments.into_iter();
+        let comments: Given = own.map(|(no, at)| (no, at - 1_767_225_600)).collect();
+        (call.items, comments, call.more)
+    };
+    assert_eq!(call(50), (vec![(1, 1)], vec![], false));
+    site.borrow_mut().remarks.insert(5001, (1, 80));
+    site.borrow_mut().remarks.insert(5002, (1, 100));
+    site.borrow_mut().touch(1, 100);
+    assert_eq!(call(100), (vec![], vec![(5001, 80)], true));
+    assert_eq!(call(101), (vec![], vec![], true));
+    site.borrow_mut().remarks.insert(5002, (1, 105));
+    assert_eq!(call(106), (vec![], vec![], true));
+    assert_eq!(call(112), (vec![(1, 2)], vec![(5002, 105)], false));
+    assert_eq!(call(113), (vec![], vec![], false));
+}
+
+/// A list of one page read with no place, and one read from a place: an issue
+/// that may have been touched since waits, the place stays before it and the
+/// call says more, as often as it is asked, also at once; and the read after
+/// its seconds gives it untouched. Touched again in its own second it comes in
+/// that state.
+#[test]
+fn an_issue_waits_with_the_place_before_it_until_its_seconds_are_over() {
+    for (n, placed, again) in ISSUES
+        .into_iter()
+        .flat_map(|n| [(n, false, false), (n, true, false), (n, false, true)])
+    {
+        let site = Rc::new(RefCell::new(moving(50, true, Clock::By(0))));
+        let (mut from, mut gave) = (None, Vec::new());
+        if placed {
+            site.borrow_mut().touch(3, 20);
+            gave.extend(read_out(n, &site, PAGES[0], &mut from));
+        }
+        let place = from.clone();
+        for no in [1, 5] {
+            site.borrow_mut().touch(no, 100);
+        }
+        for (asked, now) in [100, 103, 103, 103, 111].into_iter().enumerate() {
+            site.borrow_mut().now = now;
+            let call = one_read(n, &site, (PAGES[0], 200), &mut from, &nothing());
+            assert_eq!((call.items.len(), call.more), (0, true), "{now}");
+            match &place {
+                Some(_) => assert_eq!(from, place),
+                None => assert!(from.as_ref().is_some_and(|word| word.contains(" i=- "))),
+            }
+            // As any call with an issue on its list: a page, the one behind it,
+            // and the comments.
+            assert_eq!(call.asked.len(), if n == 0 { 3 } else { 2 });
+            if again && asked == 0 {
+                site.borrow_mut().touch(5, 100);
+            }
+        }
+        site.borrow_mut().now = 112;
+        let call = one_read(n, &site, (PAGES[0], 200), &mut from, &nothing());
+        assert_eq!((call.items.len(), call.more), (2, false));
+        gave.extend(call.items);
+        assert!(all_came(n, &site, &gave), "{n} {placed} {again}");
+    }
+}
+
+/// The words of each request, to tell two of them apart.
+fn words_of(asked: &[Outbound]) -> BTreeSet<String> {
+    let word = |one: &Outbound| match one.path == "/graphql" {
+        true => format!("{:?}", question(one)),
+        false => format!("{} {:?} {:?}", one.path, one.args, one.query),
+    };
+    asked.iter().map(word).collect()
+}
+
+/// A comment that stands, on an issue no page names yet, starts no second pass
+/// beside an issue that waits: the call says more and asks nothing twice. The
+/// next ones give all of it.
+#[test]
+fn a_comment_that_stands_beside_an_issue_that_waits_asks_nothing_twice() {
+    let site = Rc::new(RefCell::new(moving(100, true, Clock::By(0))));
+    site.borrow_mut().touch(3, 100);
+    let event: Event = Rc::new(|no, site: &mut Moving| {
+        if no == 2 {
+            site.touch(7, 100);
+            site.remarks.insert(5007, (7, 100));
+        }
+    });
+    let mut from = None;
+    LEARNT.set(Default::default());
+    let call = one_read(0, &site, (PAGES[0], 200), &mut from, &event);
+    assert_eq!((call.items.len(), call.comments.len()), (0, 0));
+    assert!(call.more);
+    // Two pages, the comments, and the issue of the one that stands.
+    assert_eq!((call.asked.len(), words_of(&call.asked).len()), (4, 4));
+    site.borrow_mut().now = 112;
+    let call = one_read(0, &site, (PAGES[0], 200), &mut from, &nothing());
+    assert_eq!((call.items.len(), call.comments.len()), (2, 1));
+    assert!(!call.more);
+}
+
+/// Where the pages of the issues took all a call may ask, the call ends though
+/// all it read waits, and the next one on its connection reads the comments.
+#[test]
+fn a_call_of_issues_that_wait_asks_no_more_than_one_that_gives() {
+    let calls = [100, 200].map(|now| {
+        let mut site = moving(now, true, Clock::By(0));
+        (0..8).for_each(|k| site.touch(1 + 2 * k, 100));
+        site.remarks.insert(5001, (2, 50));
+        let site = Rc::new(RefCell::new(site));
+        LEARNT.set(Default::default());
+        let mut from = None;
+        let mut call = || one_read(0, &site, (PAGES[2], 200), &mut from, &nothing());
+        let (first, second) = (call(), call());
+        assert!(first.more && second.more);
+        assert_eq!(first.items.is_empty(), now == 100);
+        [first, second].map(|call| {
+            assert_eq!(call.asked.len(), words_of(&call.asked).len());
+            let comments = |one: &&Outbound| one.path.ends_with("/issues/comments");
+            (call.asked.len(), call.asked.iter().filter(comments).count())
+        })
+    });
+    assert_eq!(calls[0], calls[1]);
+    assert_eq!(calls[0].map(|(_, comments)| comments), [0, 1]);
+}
+
+/// Without a `date` a page end is in doubt for as long as a call lasts, and a
+/// second more for each of the two clocks: what stands later behind it waits
+/// for the next call, and further behind it nothing does.
+#[test]
+fn a_page_without_its_time_is_in_doubt_for_as_long_as_a_call_lasts() {
+    let lasts = CALL as usize + 2;
+    // A page of more than five is too large, and answered in time.
+    let strain = Strain {
+        refusal: 1,
+        ..PAGES[1]
+    };
+    for (n, gap) in ISSUES
+        .into_iter()
+        .flat_map(|n| [1, lasts, lasts + 1].map(|gap| (n, gap)))
+    {
+        let mut site = moving(50_000, true, Clock::None);
+        (0..10).for_each(|k| site.touch(1 + 2 * k, if k < 5 { 100 } else { 100 + gap }));
+        let site = Rc::new(RefCell::new(site));
+        let mut from = None;
+        LEARNT.set(Default::default());
+        let call = one_read(n, &site, (strain, 200), &mut from, &nothing());
+        let doubt = gap <= lasts;
+        let want = (if doubt { 5 } else { 10 }, doubt);
+        assert_eq!((call.items.len(), call.more), want, "{n} {gap}");
+        let mut gave = call.items;
+        gave.extend(read_out(n, &site, strain, &mut from));
+        assert!(all_came(n, &site, &gave), "{n} {gap}");
+    }
+}
+
+/// An issue or a change just touched is held back, and is given once when the
+/// minute is over, from the place the held answer gave: the bound the callers
+/// of the deltas count on.
+#[test]
+fn what_is_held_back_comes_once_when_the_minute_is_over() {
+    let minute = crate::reads_delta::HELD_UNDER as usize;
+    assert!(HELD as usize + (CALL as usize) < minute);
+    for (n, (method, _)) in READS.into_iter().enumerate() {
+        // The changes are held back for a second alone, so they are asked
+        // sooner. An even number is a change's.
+        let (old, new, soon) = if of_issues(n) { (3, 5, 3) } else { (4, 8, 1) };
+        for placed in [false, true] {
+            let mut site = moving(100, true, Clock::By(0));
+            if placed {
+                site.touch(old, 20);
+            }
+            let site = Rc::new(RefCell::new(site));
+            LEARNT.set(Default::default());
+            let (mut from, mut gave) = (None, Vec::new());
+            if placed {
+                gave = one_read(n, &site, (PAGES[0], 200), &mut from, &nothing()).items;
+                assert_eq!(gave.len(), 1, "{method}");
+            }
+            site.borrow_mut().touch(new, 100);
+            site.borrow_mut().now = 100 + soon;
+            let held = one_read(n, &site, (PAGES[0], 200), &mut from, &nothing());
+            assert_eq!((held.items.len(), held.more), (0, true), "{method}");
+            site.borrow_mut().now = 100 + minute;
+            for count in [1, 0] {
+                let call = one_read(n, &site, (PAGES[0], 200), &mut from, &nothing());
+                assert_eq!((call.items.len(), call.more), (count, false), "{method}");
+                gave.extend(call.items);
+            }
+            assert!(all_came(n, &site, &gave), "{method} {placed}");
+        }
+    }
+}
+
+/// An issue touched every ten seconds waits from its last touch, and comes
+/// once, in its last state, when that is over. The others come meanwhile.
+#[test]
+fn an_issue_touched_again_and_again_holds_back_no_other() {
+    for n in ISSUES {
+        let site = Rc::new(RefCell::new(moving(100, true, Clock::By(0))));
+        let (mut from, mut gave) = (None, Vec::new());
+        for step in 0..10 {
+            let now = 100 + 10 * step;
+            site.borrow_mut().now = now;
+            site.borrow_mut().touch(1, now);
+            site.borrow_mut().touch(3 + 2 * step, now);
+            let call = one_read(n, &site, (PAGES[0], 200), &mut from, &nothing());
+            // The other one of two calls before.
+            assert_eq!(call.items.len(), usize::from(step > 1), "{n} {step}");
+            assert!(call.more && call.items.iter().all(|(no, _)| *no != 1));
+            gave.extend(call.items);
+        }
+        site.borrow_mut().now += HELD as usize + 1;
+        gave.extend(read_out(n, &site, PAGES[0], &mut from));
+        let first = gave.iter().filter(|(no, _)| *no == 1);
+        assert_eq!(first.count(), 1, "{n}");
+        assert!(all_came(n, &site, &gave), "{n}");
+    }
+}
+
+/// A list at rest whose answers do not say when they were sent, or say what is
+/// no word on it, is read to its end: every call gives something and none of
+/// it twice, until one says that nothing more waits.
+#[test]
+fn a_list_at_rest_without_its_time_is_read_to_its_end() {
+    // A page of more than five is too large, and answered in time.
+    let small = Strain {
+        refusal: 1,
+        ..PAGES[1]
+    };
+    // The issues and the seconds between them, and the calls: one for each
+    // page that ends within the time of a call before the newest issue. Past
+    // the first call a page starts at the last issue given, so it has one new
+    // issue less.
+    let lists = [
+        (PAGES[0], 1, 10, 1),
+        (PAGES[0], 2, 10, 1),
+        (small, 5, 10, 1),
+        (small, 6, 10, 2),
+        (small, 10, 0, 1),
+        (PAGES[2], 3, 1, 3),
+        (small, 10, 1, 3),
+        (small, 10, 10, 1),
+        (small, 15, 1, 4),
+        (small, 17, 1, 4),
+    ];
+    for (n, clock) in ISSUES
+        .into_iter()
+        .flat_map(|n| [Clock::None, Clock::By(-1000)].map(|clock| (n, clock)))
+    {
+        for (strain, count, apart, calls) in lists {
+            let word = format!("{n} {clock:?} {count} {apart}");
+            let mut site = moving(1000, true, clock);
+            (0..count).for_each(|k| site.touch(1 + 2 * k, 500 + apart * k));
+            let site = Rc::new(RefCell::new(site));
+            let (mut from, mut gave) = (None, Vec::new());
+            for left in (0..calls).rev() {
+                LEARNT.set(Default::default());
+                let call = one_read(n, &site, (strain, 200), &mut from, &nothing());
+                assert!(!call.items.is_empty(), "{word}");
+                assert_eq!(call.more, left > 0, "{word}");
+                gave.extend(call.items);
+            }
+            assert!(all_came(n, &site, &gave), "{word}");
+        }
+    }
+}
+
+/// An issue touched in the last second of a page, after that page was read,
+/// comes also where the page behind it is read so late that by its own `date`
+/// nothing on it would wait: the first `date` of a call counts.
+#[test]
+fn a_late_page_gives_nothing_past_the_first_one() {
+    let small = Strain {
+        refusal: 1,
+        ..PAGES[1]
+    };
+    for n in ISSUES {
+        let mut site = moving(100, true, Clock::By(0));
+        [(1, 10), (3, 20), (5, 30), (7, 40), (9, 100), (11, 100)]
+            .into_iter()
+            .for_each(|(no, at)| site.touch(no, at));
+        let site = Rc::new(RefCell::new(site));
+        let touched = Rc::new(Cell::new(0));
+        let count = Rc::clone(&touched);
+        // Pages of a hundred and of twenty-five are too large; the third
+        // question is answered with the first five.
+        let event: Event = Rc::new(move |no, site: &mut Moving| {
+            count.set(no);
+            if no == 3 {
+                site.touch(1, 100);
+                site.touch(13, 110);
+                site.now = 125;
+            }
+        });
+        let mut from = None;
+        LEARNT.set(Default::default());
+        let call = one_read(n, &site, (small, 200), &mut from, &event);
+        assert!(touched.get() >= 3);
+        assert_eq!((call.items.len(), call.more), (4, true), "{n}");
+        let mut gave = call.items;
+        site.borrow_mut().now = 200;
+        gave.extend(read_out(n, &site, small, &mut from));
+        assert!(all_came(n, &site, &gave), "{n}");
+    }
+}
+
+/// Where the first page says when it was sent, no page behind it is in doubt
+/// for want of its own time: one call gives a list at rest to its end.
+#[test]
+fn the_time_of_the_first_page_counts_for_those_behind_it_without_one() {
+    let small = Strain {
+        refusal: 1,
+        ..PAGES[1]
+    };
+    for n in ISSUES {
+        let mut site = moving(1000, true, Clock::By(0));
+        (0..15).for_each(|k| site.touch(1 + 2 * k, 500 + k));
+        let site = Rc::new(RefCell::new(site));
+        // The third question is answered with the first five.
+        let event: Event = Rc::new(|no, site: &mut Moving| {
+            if no == 3 {
+                site.clock = Clock::None;
+            }
+        });
+        let mut from = None;
+        LEARNT.set(Default::default());
+        let call = one_read(n, &site, (small, 200), &mut from, &event);
+        assert_eq!((call.items.len(), call.more), (15, false), "{n}");
     }
 }

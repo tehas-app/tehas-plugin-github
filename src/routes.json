@@ -1328,7 +1328,7 @@
       ]
     },
     {
-      "operation": "BodyEdit",
+      "operation": "IssueText",
       "kind": "graphql",
       "method": "POST",
       "path": "/graphql",
@@ -7791,7 +7791,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "BodyEdit",
+        "IssueText",
         "tickets.notes",
         "IssueCommentEdits",
         "IssueCommentEditsPage"
@@ -7911,7 +7911,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "BodyEdit",
+        "IssueText",
         "tickets.notes",
         "IssueCommentEdits",
         "IssueCommentEditsPage"
@@ -7933,7 +7933,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "BodyEdit"
+        "IssueText"
       ]
     },
     "ticket-writes.note": {
@@ -8215,7 +8215,7 @@
       "operations": [
         "issues.get",
         "IssueFirst",
-        "BodyEdit",
+        "IssueText",
         "repos.get",
         "IssueEventsLast",
         "IssuesWithClosers",
@@ -8278,7 +8278,7 @@
         "tickets.find_marked",
         "tickets.find_marked_issue",
         "tickets.find_marked_comments",
-        "BodyEdit",
+        "IssueText",
         "IssueCommentEdits",
         "IssueCommentEditsPage",
         "identity.permission"

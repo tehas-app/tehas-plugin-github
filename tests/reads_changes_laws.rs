@@ -283,6 +283,60 @@ fn the_walk_turns_the_pages_on_the_cursor_the_last_page_answered() {
     );
 }
 
+/// An edit of a change, and a new title of it, whose account the site no
+/// longer names is told as the ghost's, in the second the change was opened
+/// too: neither looks like a change that was never edited.
+#[test]
+fn an_edit_of_a_change_by_an_account_that_is_gone_is_the_ghosts() {
+    let mut edited = node(1, None, 1);
+    edited["lastEditedAt"] = stamp(0).into();
+    let mut renamed = node(2, None, 1);
+    renamed["renames"]["nodes"] = json!([{ "createdAt": stamp(0), "actor": null }]);
+    let never = node(3, None, 1);
+    let nodes = vec![edited, renamed, never].into_iter().map(|mut node| {
+        node["body"] = "".into();
+        node
+    });
+    let answer = page_of(3, false, None, nodes.collect());
+    for read in [reads_changes::page, reads_changes::page_bodies] {
+        let mut host = Fake::default().with(PULLS_LIST, answer.clone());
+        let got = walked(&mut host, &any_filter(), false, 100, read).expect("the walk");
+        for change in &got[..2] {
+            let editor = change.editor.as_ref().expect("the ghost, never no one");
+            assert_eq!((editor.login.as_str(), &editor.id), ("ghost", &None));
+            assert_eq!(change.edited, Some(change.created));
+        }
+        assert!(got[2].edited.is_none() && got[2].editor.is_none());
+    }
+}
+
+/// A change whose text was edited and whose title was changed in the same
+/// second is told with the account of the edit; a title changed later is
+/// the last edit.
+#[test]
+fn a_title_changed_in_the_second_of_an_edit_leaves_the_edit_its_editor() {
+    let account =
+        |id: u64| json!({ "__typename": "User", "login": format!("u{id}"), "databaseId": id });
+    let edited = |number, renamed| {
+        let mut change = node(number, None, renamed);
+        change["body"] = "".into();
+        change["lastEditedAt"] = stamp(1).into();
+        change["editor"] = account(41);
+        change["renames"]["nodes"] = json!([{ "createdAt": stamp(renamed), "actor": account(42) }]);
+        change
+    };
+    let answer = page_of(2, false, None, vec![edited(1, 1), edited(2, 2)]);
+    for read in [reads_changes::page, reads_changes::page_bodies] {
+        let mut host = Fake::default().with(PULLS_LIST, answer.clone());
+        let got = walked(&mut host, &any_filter(), false, 100, read).expect("the walk");
+        for (change, by) in got.iter().zip(["41", "42"]) {
+            let editor = change.editor.as_ref().expect("an editor");
+            assert_eq!(editor.id.as_deref(), Some(by));
+            assert_eq!(change.edited, Some(change.updated));
+        }
+    }
+}
+
 /// The walk of one page that meets its count asks once.
 #[test]
 fn the_walk_of_a_whole_list_asks_one_page() {

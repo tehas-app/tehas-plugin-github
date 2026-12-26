@@ -33,9 +33,9 @@
 //! the failure. Where it had nothing to give but its place had moved, it
 //! gives the place, and says that more waits. An empty answer whose place has not
 //! moved is given only where the lists were read to their end or stand at
-//! a comment, and anywhere else the failure is the answer: nothing is
-//! passed over in silence, and one item the site never gives holds the
-//! list there.
+//! a comment, or where an item waits for a later read, and anywhere else the
+//! failure is the answer: nothing is passed over in silence, and one item the
+//! site never gives holds the list there.
 //!
 //! The cursor text is this module's own `v1` text: the version, which
 //! list, the second each of the two lists got to with the items already
@@ -130,6 +130,28 @@ const ORDINARY_POLL: usize = 2 * ORDINARY + 3;
 /// taken. Its cursor holds no page, so such a read is a failure, and it
 /// looks for a new issue as long as the host may let it.
 const LONGEST: usize = 40;
+
+/// The most seconds one call of a delta lasts: the host's bound of a served
+/// call (`SERVED_CALL_CAP` of its adapter host, which `tools/host_check.py`
+/// holds this to).
+const CALL_LASTS: i64 = 29;
+
+/// The most seconds between the read of a list and the `date` of its answer:
+/// GitHub ends a request that takes longer.
+const ANSWER_TAKES: i64 = 10;
+
+/// The seconds the clocks of a site differ by.
+const CLOCKS_DIFFER: i64 = 1;
+
+/// The seconds after its last touch, by the site's clock, in which an item may
+/// be held back: less than a minute, which the callers of the deltas count
+/// on.
+pub(crate) const HELD_UNDER: i64 = 60;
+
+/// The holds stay under it: the one by a `date` with its call, and the doubt
+/// of the pages without one.
+const _: () = assert!(ANSWER_TAKES + CLOCKS_DIFFER + CALL_LASTS < HELD_UNDER);
+const _: () = assert!(CALL_LASTS + 2 * CLOCKS_DIFFER < HELD_UNDER);
 
 /// How far a time of a list may be ahead of the `date` of its answer. The
 /// clocks of one site differ by a second or so; past this the `date` is no
@@ -668,6 +690,7 @@ impl Learnt {
             asked: 0,
             cost: 0,
             gives: false,
+            waits: false,
             first: None,
             refused: false,
             links: InOrder::default(),
@@ -741,6 +764,9 @@ struct Walk {
     /// Whether the pass has something to give or a place that moved, so an
     /// answer of it is never an empty one over something not read.
     gives: bool,
+    /// Whether the pass has a blueprint to give, or one that waits for a later
+    /// read, of which it says more: it may end where the call asked enough.
+    waits: bool,
     /// The answer to the first page that got none for its size.
     first: Option<Outcome>,
     /// Whether the last page of the items list got no answer for its size.
@@ -894,10 +920,31 @@ fn query_call(query: Vec<(String, String)>) -> Call {
 /// cursor, as many pages as the walk allows ([`Walk::goes_on`]). Every
 /// number a page carried is noted for the comments to match to; only fresh
 /// items become entries. A page that fails ends the read where there is
-/// something to give, and the list did not end then. The cursor names a
-/// second and no page of this list, so a read that found only items already
-/// taken, and not the list's end, is a failure: the next one would find the
-/// same.
+/// something to give, and the list did not end then.
+///
+/// What is touched in the second a page was read in may be listed before the
+/// end of that page, and is on no page behind it. So an issue that may have
+/// been touched since the first page was read waits for a later read, on
+/// whatever page it stands, and the mark stays before it ([`since_read`]).
+/// Where no page up to one says by its `date` when it was sent, [`in_doubt`]
+/// says how far the read gives.
+///
+/// A caller that asks again at once gets the same answer until those seconds
+/// are over ([`HELD_UNDER`]). That is right: until then no answer can say that
+/// nothing more was touched in them, and one that gave the issue would move
+/// the mark past what was. An issue touched again waits from its last touch
+/// and comes in its last state alone; the others stand before it and come.
+/// The seconds are the site's: a `date` that is late by its own clock holds
+/// an issue back for as much longer.
+///
+/// Without a `date` nothing waits for time to pass: every call gives at least
+/// its oldest new issue, so a list at rest is read to its end by about as many
+/// calls as it has pages. What is touched in the second its last page is read in
+/// can then be missed.
+///
+/// The cursor names a second and no page of this list, so a read that found
+/// only items already taken, and not the list's end, is a failure: the next
+/// one would find the same.
 fn issues_since<A: Ask>(
     host: &mut A,
     walk: &mut Walk,
@@ -911,6 +958,9 @@ fn issues_since<A: Ask>(
     };
     walk.asked = 0;
     let mut cursor: Option<String> = None;
+    let mut first_sent: Option<i64> = None;
+    let mut ends: Vec<i64> = Vec::new();
+    let mut listed: Option<i64> = None;
     while walk.goes_on(!read.entries.is_empty(), LONGEST) {
         let mut arguments = Vec::new();
         if let Some(word) = since(mark) {
@@ -921,10 +971,24 @@ fn issues_since<A: Ask>(
         }
         let page = walk
             .page(host, (DELTA_ISSUES, DELTA_ISSUES_PAGE), &arguments)
-            .and_then(|a| reads_graphql::delta_issues(&a.body).map_err(Outcome::Unread));
-        let Some((issues, next)) = read.unless_broken(walk, false, page)? else {
+            .and_then(|a| {
+                let page = reads_graphql::delta_issues(&a.body).map_err(Outcome::Unread)?;
+                Ok((page, sent_at(&a.headers)))
+            });
+        let Some(((issues, next), sent)) = read.unless_broken(walk, false, page)? else {
             return Ok(read);
         };
+        let newest = issues.iter().map(|issue| issue.updated).max();
+        // Held to all that was read: the last page may have no issue.
+        listed = listed.max(newest);
+        let sent = its_own(sent, listed);
+        first_sent = match (first_sent, sent) {
+            (Some(first), Some(sent)) => Some(first.min(sent)),
+            (first, sent) => first.or(sent),
+        };
+        if first_sent.is_none() {
+            ends.extend(newest);
+        }
         for issue in issues {
             read.seen.insert(issue.number);
             if fresh(mark, issue.updated, issue.number) {
@@ -932,11 +996,16 @@ fn issues_since<A: Ask>(
                     at: issue.updated,
                     id: issue.number,
                     room: issue_room(&issue),
+                    waits: false,
                     value: Some(issue),
                     page: None,
-                    waits: false,
                 });
             }
+        }
+        let doubt = in_doubt(&read.entries, &ends);
+        for entry in &mut read.entries {
+            let later = doubt.is_some_and(|doubt| entry.at > doubt);
+            entry.waits = later || since_read(first_sent, entry.at);
         }
         read.ended = next.is_none();
         if read.ended || read.full(enough) {
@@ -948,6 +1017,37 @@ fn issues_since<A: Ask>(
         true => Err(walk.first.clone().unwrap_or(TOO_LARGE)),
         false => Ok(read),
     }
+}
+
+/// The second an answer was sent in, None where it does not say so, or says
+/// what is no word on it: its `newest` item is well past that second.
+fn its_own(sent: Option<i64>, newest: Option<i64>) -> Option<i64> {
+    sent.filter(|sent| newest.is_none_or(|at| at <= sent.saturating_add(AHEAD)))
+}
+
+/// The last second a read of issues gives where pages of it, which end at the
+/// seconds `ends`, do not say when they were sent: the first of those ends
+/// that is no longer before the newest issue read than a call lasts, and that
+/// has an issue to give. A later read starts at that second.
+fn in_doubt<T>(entries: &[Entry<T>], ends: &[i64]) -> Option<i64> {
+    let newest = entries.iter().map(|entry| entry.at).max()?;
+    let first = entries.iter().map(|entry| entry.at).min()?;
+    let since = newest - CALL_LASTS - 2 * CLOCKS_DIFFER;
+    let near = |end: &i64| *end >= first && *end >= since;
+    ends.iter().copied().filter(near).min()
+}
+
+/// Whether an item may have been touched since a list was read whose answer
+/// was sent at `sent`.
+fn since_read(sent: Option<i64>, at: i64) -> bool {
+    sent.is_some_and(|sent| at >= sent - ANSWER_TAKES - CLOCKS_DIFFER)
+}
+
+/// Whether an item stands in a second that may not be over at the site: what
+/// is touched in it from here on is no part of the answer sent then. A second
+/// more, as the clocks of a site differ by one.
+fn last_seconds(sent: Option<i64>, at: i64) -> bool {
+    sent.is_some_and(|sent| at >= sent - 1)
 }
 
 /// A page of the changes list, by the cursor that asks for it, and the last
@@ -1041,7 +1141,7 @@ fn changes_from<A: Ask>(
             return Ok(read);
         };
         let newest = changes.iter().map(|change| change.updated).max();
-        let sent = sent.filter(|sent| newest.is_none_or(|at| at <= sent.saturating_add(AHEAD)));
+        let sent = its_own(sent, newest);
         read.dateless |= sent.is_none();
         read.newest = read.newest.max(newest);
         for change in changes {
@@ -1057,10 +1157,7 @@ fn changes_from<A: Ask>(
                     at: change.updated,
                     id: number,
                     room: held(&change),
-                    // The second it stands in may not be over: what is
-                    // touched in it from here on is no part of this answer.
-                    // A second more, as the clocks of a site differ by one.
-                    waits: sent.is_some_and(|sent| change.updated >= sent - 1),
+                    waits: last_seconds(sent, change.updated),
                     value: Some(change),
                     page: after.clone(),
                 });
@@ -1200,7 +1297,7 @@ impl CommentsRead {
     /// Whether the read asks nothing more, as where many comments stand on
     /// items read before, each asked for alone ([`ENOUGH`]).
     fn enough(&self, walk: &Walk) -> bool {
-        self.gives(walk) && walk.cost >= walk.enough
+        (self.gives(walk) || walk.waits) && walk.cost >= walk.enough
     }
 }
 
@@ -1540,7 +1637,9 @@ fn names_next(headers: &[(String, String)]) -> bool {
 /// up to the bound, each with its parts and whole but for its notes and
 /// history. The notes
 /// of the world's record are the conversation read's alone; this delta
-/// gives none, as the industry's holds it.
+/// gives none, as the industry's holds it. While a ticket waits for a later
+/// read ([`issues_since`]) the delta says more, with its place as it was where
+/// it gives nothing.
 pub fn tickets<A: Ask>(
     host: &mut A,
     learnt: &mut Learnt,
@@ -1578,7 +1677,7 @@ pub fn tickets<A: Ask>(
         tickets,
         notes: Vec::new(),
         next: place.cursor(),
-        more: took.more || (!items.ended && gave),
+        more: took.more || took.waits || (!items.ended && gave),
     })
 }
 
@@ -1586,7 +1685,8 @@ pub fn tickets<A: Ask>(
 /// comments on them, oldest first up to the bound. A comment is a
 /// blueprint's when its issue link names a blueprint this pass read. A
 /// pass that a standing comment left with nothing to give is made again
-/// at once, as for the changes ([`changes`]).
+/// at once. One with a blueprint that waits for a later read is not: it says
+/// more, with its place as it was where it gives nothing.
 pub fn blueprints<A: Ask>(
     host: &mut A,
     learnt: &mut Learnt,
@@ -1634,8 +1734,8 @@ fn moved(of: Of, from: Option<&str>, next: &str) -> Result<bool, Outcome> {
     Ok(Place::parse(of, from)? != Place::parse(of, Some(next))?)
 }
 
-/// One pass of the blueprints delta, and whether a standing comment left
-/// it with nothing to give.
+/// One pass of the blueprints delta, and whether a standing comment left it
+/// with nothing to give and no blueprint that waits for a later read.
 fn blueprints_pass<A: Ask>(
     host: &mut A,
     walk: &mut Walk,
@@ -1649,7 +1749,8 @@ fn blueprints_pass<A: Ask>(
         seen,
         ended,
     } = issues_since(host, walk, place.items.as_ref(), bound as usize)?;
-    walk.gives = !entries.is_empty();
+    walk.gives = entries.iter().any(|entry| !entry.waits);
+    walk.waits = !entries.is_empty();
     let CommentsRead {
         entries: comment_entries,
         ended: comments_ended,
@@ -1687,14 +1788,14 @@ fn blueprints_pass<A: Ask>(
         .into_iter()
         .map(|(_, (number, comment))| (number.to_string(), comment))
         .collect();
-    let held = stalled && !gave;
+    let held = stalled && !gave && !took.waits;
     let next = place.cursor();
     let on = moved(Of::Blueprints, from, &next)?;
     let delta = wit_site::BlueprintDelta {
         blueprints,
         comments,
         next,
-        more: took.more || waits(ended && comments_ended, gave, on),
+        more: took.more || took.waits || waits(ended && comments_ended, gave, on),
     };
     Ok((delta, held))
 }
@@ -1712,7 +1813,7 @@ fn blueprints_pass<A: Ask>(
 /// call later than that second gives the change. The other keeps a change to be
 /// asked for again while the site's answer to that question is of no change, a
 /// sign-in that is over or a limit with its time: it says more for as long as
-/// that lasts, and holds no other change. Neither is a reason to read
+/// that lasts, which may be more than a minute, and holds no other change. Neither is a reason to read
 /// again at once: the call asks no question more for it. Where such
 /// a comment left a pass with nothing to give, the next pass is made here at
 /// once; where the list still does not give the change, the delta says no more waits,

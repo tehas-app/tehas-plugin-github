@@ -1554,14 +1554,15 @@ fn closes_closer(node: &Value, here: Option<u64>) -> Option<Option<wit::Closer>>
 /// The newest run of the two readings of an edit: the answer's own last
 /// edit beside its editor, and the last title rename beside its actor,
 /// the newer of the two; neither, when the site says the text was never
-/// edited.
+/// edited. An edit or a rename whose account the site no longer names is
+/// its ghost's.
 fn edited_of(node: &Value) -> Option<(Option<i64>, Option<wit_site::Account>)> {
     let edited = match node.get("lastEditedAt") {
         None | Some(Value::Null) => None,
         Some(at) => Some(from_iso(at.as_str()?)?),
     };
     let editor = match node.get("editor") {
-        None | Some(Value::Null) => None,
+        None | Some(Value::Null) => edited.map(|_| ghost()),
         Some(editor) => Some(account_of(editor)?),
     };
     let mut newest = (edited, editor);
@@ -1573,11 +1574,11 @@ fn edited_of(node: &Value) -> Option<(Option<i64>, Option<wit_site::Account>)> {
             }
             let at = from_iso(text(last, "createdAt")?)?;
             let by = match last.get("actor") {
-                None | Some(Value::Null) => None,
-                Some(actor) => Some(account_of(actor)?),
+                None | Some(Value::Null) => ghost(),
+                Some(actor) => account_of(actor)?,
             };
             if newest.0.is_none_or(|seen| at > seen) {
-                newest = (Some(at), by);
+                newest = (Some(at), Some(by));
             }
         }
     }
@@ -4427,7 +4428,8 @@ fn change_events_of(pull: &Value) -> Option<ActivityPage> {
 }
 
 // The ticket and blueprint reads over the issue's REST read: what stands
-// beside a ticket (`IssueFirst`) and the body's last edit (`BodyEdit`),
+// beside a ticket (`IssueFirst`) and its text with the last
+// edit (`IssueText`),
 // the two questions the factory asks beside the REST read
 // (`ticket.rs`, `GitHub::ticket`; `port/blueprints.rs`, `edit_of`).
 
@@ -4562,32 +4564,53 @@ fn issue_mentions_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit::RefChange
     Some(Ok(out))
 }
 
-/// The `BodyEdit` read: when the body was last edited and by whom, both
-/// None when it never was. An editor the site no longer names is its
-/// ghost, as the factory reads it (`port/blueprints.rs`, `Edited::read`).
-pub fn body_edit(body: &[u8]) -> Got<(Option<i64>, Option<wit_site::Account>)> {
-    body_edit_answer(body).ok_or(Unread::Malformed)
+/// An issue's text and its last edit, as the one `IssueText` answer gives
+/// them.
+pub struct IssueText {
+    /// The issue's number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its body as the site holds it, markers in.
+    pub raw: String,
+    /// When its body was last edited; None when it never was.
+    pub edited: Option<i64>,
+    /// The account of that edit; None when it never was.
+    pub editor: Option<wit_site::Account>,
 }
 
-/// The `BodyEdit` answer read.
-fn body_edit_answer(body: &[u8]) -> Option<(Option<i64>, Option<wit_site::Account>)> {
+/// The `IssueText` read: an issue's title and body, when the body was last
+/// edited and by whom, both None when it never was. An editor the site no
+/// longer names is its ghost, as the factory reads it
+/// (`port/blueprints.rs`, `Edited::read`).
+pub fn issue_text(body: &[u8]) -> Got<IssueText> {
+    issue_text_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The `IssueText` answer read.
+fn issue_text_answer(body: &[u8]) -> Option<IssueText> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let issue = repository.get("issue").filter(|i| i.is_object())?;
-    let at = match issue.get("lastEditedAt") {
-        None => return None,
-        Some(Value::Null) => return Some((None, None)),
-        Some(at) => from_iso(at.as_str()?)?,
+    let edited = match issue.get("lastEditedAt")? {
+        Value::Null => None,
+        at => Some(from_iso(at.as_str()?)?),
     };
-    let editor = match issue.get("editor") {
-        None => return None,
-        Some(Value::Null) => ghost(),
-        Some(editor) => account_of(editor)?,
+    let editor = match (edited, issue.get("editor")?) {
+        (None, _) => None,
+        (Some(_), Value::Null) => Some(ghost()),
+        (Some(_), editor) => Some(account_of(editor)?),
     };
-    Some((Some(at), Some(editor)))
+    Some(IssueText {
+        number: positive_number(issue)?,
+        title: text(issue, "title")?.to_string(),
+        raw: text(issue, "body")?.to_string(),
+        edited,
+        editor,
+    })
 }
 
-/// Where the issue documents of one issue (`BodyEdit`, `IssueFirst`) ask
+/// Where the issue documents of one issue (`IssueText`, `IssueFirst`) ask
 /// it: a null there that a NOT_FOUND scoped to it vouches for is the
 /// site's word that it holds no such issue.
 pub const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
