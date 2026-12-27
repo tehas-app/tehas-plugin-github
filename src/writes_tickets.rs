@@ -93,13 +93,17 @@ use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit;
+use crate::reads_filed_by::account_call;
 use crate::reads_graphql::revision_of;
 use crate::reads_identity::{id_of, read_user, Holder};
-use crate::reads_rest::epoch;
+use crate::reads_rest::{epoch, has_next};
 use crate::routes::{self, Call};
+use crate::status::{invalid, malformed};
 use crate::transport::Transport;
 use crate::writes_marks::{mark, unmark};
-use crate::writes_rest::{self, unsent, Did, Field, Settled, Settler, Write, Writer};
+use crate::writes_rest::{
+    self, arguments, bound, unsent, Did, Field, Settled, Settler, Write, Writer,
+};
 
 /// The read of one issue: before every write, and the settle of a close
 /// and an edit.
@@ -1147,7 +1151,7 @@ fn waits_of<T: Transport>(w: &mut Writer<'_, T>, number: &str, home: &str) -> Di
             ("page".to_string(), page.to_string()),
         ];
         let (listed, more) = w.read(BLOCKED_BY, &call, |_, h, b| {
-            Ok((blocked_by_of(b, home)?, promises_more(h)))
+            Ok((blocked_by_of(b, home)?, has_next(h)))
         })?;
         numbers.extend(listed);
         if !more {
@@ -1185,21 +1189,6 @@ fn blocked_by_of(body: &[u8], home: &str) -> Did<Vec<u64>> {
         }
     }
     Ok(numbers)
-}
-
-/// Whether the page marks of an answer promise a next page: the Link
-/// header holds `rel="next"` among its parts.
-fn promises_more(headers: &[(String, String)]) -> bool {
-    headers.iter().any(|(name, value)| {
-        name.eq_ignore_ascii_case("link")
-            && value.split(',').any(|part| {
-                part.split(';').any(|mark| {
-                    let mark = mark.trim();
-                    mark.eq_ignore_ascii_case("rel=\"next\"")
-                        || mark.eq_ignore_ascii_case("rel=next")
-                })
-            })
-    })
 }
 
 /// The repository a `repository_url` names, `owner/name`, cut by the
@@ -1521,18 +1510,6 @@ fn item_of(number: &str) -> Did<u64> {
     number.parse().map_err(|_| invalid())
 }
 
-/// The arguments of a read of the issue `number`.
-fn arguments(number: &str) -> Vec<(String, String)> {
-    vec![("number".to_string(), number.to_string())]
-}
-
-/// The arguments of a write to the issue `number`: the shared issue
-/// writes bind their issue as the intent's `no` (src/routes.json,
-/// tehas-app/tehas-factory#4684), which the host fills and holds to the call's own.
-fn bound(number: &str) -> Vec<(String, String)> {
-    vec![("no".to_string(), number.to_string())]
-}
-
 fn issue_call(number: &str) -> Call {
     Call {
         arguments: arguments(number),
@@ -1541,25 +1518,6 @@ fn issue_call(number: &str) -> Call {
         body: None,
         trigger: None,
     }
-}
-
-/// The call of a read of the account `id`.
-fn account_call(id: u64) -> Call {
-    Call {
-        arguments: vec![("id".to_string(), id.to_string())],
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
-fn invalid() -> Outcome {
-    Outcome::Refused(Refusal::Invalid)
-}
-
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
 }
 
 // ------------------------------------------------------------- the filing

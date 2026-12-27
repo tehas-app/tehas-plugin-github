@@ -38,27 +38,6 @@ pub fn comments(
     })
 }
 
-/// The releases read: GitHub's list of the project's releases, as the
-/// port's whole release. A body that is not a list of releases, or a
-/// release of a field that does not read, is `Unread(Malformed)`; a page
-/// whose Link header names a next page is `Unread(Cut)`, for one page of
-/// a longer list is never the whole list.
-pub fn releases(
-    headers: &[(String, String)],
-    body: &[u8],
-) -> Result<wit_site::WholeRelease, Unread> {
-    let root = array(body).ok_or(Unread::Malformed)?;
-    let items = root.as_array().ok_or(Unread::Malformed)?;
-    let mut taken = Vec::with_capacity(items.len());
-    for item in items {
-        taken.push(release(item).ok_or(Unread::Malformed)?);
-    }
-    if has_next(headers) {
-        return Err(Unread::Cut);
-    }
-    Ok(taken)
-}
-
 /// The release of the rest read of the one release of a tag, or of the
 /// rest read of the site's latest: the release whole as [`release`]
 /// reads it, or `Unread(Malformed)` where the answer is no object or a
@@ -78,9 +57,8 @@ pub fn release_one(
 
 /// One page of the releases list read as the port's took of releases:
 /// the releases of the page whole, and `more` exactly where the Link
-/// header names a next page. Unlike [`releases`] a page that says more
-/// follow is an answer and not a cut: the port's took carries `more`,
-/// and the caller holds the page to the `first` it asked. A body that
+/// header names a next page. A page that says more follow is an answer
+/// and not a cut: the port's took carries `more`, and the caller holds the page to the `first` it asked. A body that
 /// is not a list of releases, or a release of a field that does not
 /// read, is `Unread(Malformed)`.
 pub fn recent_releases(

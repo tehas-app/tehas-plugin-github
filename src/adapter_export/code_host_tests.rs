@@ -1,3 +1,4 @@
+use super::blueprints_tests::delta_comment_row;
 use super::recorded_transport::{answer_of, Form};
 use super::tests::{
     answered, answering, change_by, closing, full_pages, links_asked, links_site, listed,
@@ -918,19 +919,6 @@ fn delta_pr_node(number: u64, updated: &str) -> serde_json::Value {
         "body": format!("The work of change {number}."),
         "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
-}
-
-/// One comment row of the repository's comments list: the list carries
-/// the issue link and no pull request link, whatever item the comment
-/// stands on (tehas-factory#5006), so the changes read matches each
-/// comment to a change by the number that link names.
-fn delta_comment_row(id: u64, number: u64, text: &str, updated: &str) -> serde_json::Value {
-    serde_json::json!({"id": id,
-        "html_url": format!("https://github.com/acme/widget/issues/{number}#issuecomment-{id}"),
-        "issue_url": format!("https://api.github.com/repos/acme/widget/issues/{number}"),
-        "body": text,
-        "user": {"login": "octo-person", "id": 101, "type": "User"},
-        "created_at": DELTA_S0, "updated_at": updated})
 }
 
 /// The changes delta takes the pull requests and the comments on them:

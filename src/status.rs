@@ -16,6 +16,28 @@
 
 use tehas_ports::{At, Lost, Outcome, Passing, Pool, Refusal, Sent, Unread};
 
+/// The ports' `Unread(Malformed)`: an answer that does not read as its
+/// document.
+pub(crate) fn malformed() -> Outcome {
+    unread(Unread::Malformed)
+}
+
+/// The ports' `Unread(Inconsistent)`: an answer that disagrees with itself
+/// or with what was asked.
+pub(crate) fn inconsistent() -> Outcome {
+    unread(Unread::Inconsistent)
+}
+
+/// An unread answer as the ports' outcome.
+pub(crate) fn unread(word: Unread) -> Outcome {
+    Outcome::Unread(word)
+}
+
+/// The ports' `Refused(Invalid)`: a call that is refused before any request.
+pub(crate) fn invalid() -> Outcome {
+    Outcome::Refused(Refusal::Invalid)
+}
+
 /// The word of a route's pool, as the mapping spells it: the first pool
 /// the route names, read to the ports' word. Anything the table does not
 /// know reads as the unknown pool, which no budget rule holds as a pool.

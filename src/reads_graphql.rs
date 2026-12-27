@@ -19,7 +19,7 @@
 //!
 //! Each reader decodes exactly the shape its document selects from the
 //! corpus (`corpus`): Viewer, Branch, OneTag, Tags and
-//! BranchChecks for the code host; IssueEvents, CommentsHistory,
+//! BranchChecks for the code host; IssueEvents, IssueCommentEdits,
 //! IssueBlockersCounted, IssuePartsCounted, SearchIssues, SearchCount, ClosedSince,
 //! IssueTypes, LabelsWithIds, IssueList, IssuesWithClosers, BodiesHistory
 //! and BoardMoreFiles for the ticket realm, the blueprint edits and the
@@ -62,7 +62,7 @@ pub type HeadChecks = (wit_site::CommitId, wit_site::Checks);
 
 /// The answer of a read in the ports' words: what does not parse is
 /// `Malformed`.
-fn worded<T>(read: Read<T>) -> Got<T> {
+pub(crate) fn worded<T>(read: Read<T>) -> Got<T> {
     read.unwrap_or(Err(Unread::Malformed))
 }
 
@@ -77,6 +77,7 @@ macro_rules! take {
         }
     };
 }
+pub(crate) use take;
 
 /// A count beside the nodes one page of `first` gives: as many is the
 /// whole list; a full page under a larger count is a list cut past the
@@ -113,9 +114,6 @@ use crate::ticket_closers::page_note;
 /// list this long may hold more than it gives, and an answer that gives
 /// more than its connection's `first` is none its document can give.
 pub(crate) const ONE_PAGE: usize = 100;
-
-/// The `first` of the open work page (`OpenWorkCounted`'s issues).
-const WORK_PAGE: usize = 25;
 
 /// The `first` of the closed issues page (`ClosedSince`'s issues).
 const CLOSED_PAGE: usize = 50;
@@ -979,17 +977,10 @@ fn viewer_of(body: &[u8]) -> Option<wit_site::Account> {
 /// The branch read (`Branch`): the commit a branch names, None when the
 /// site holds no such branch. Only a ref under `refs/heads/` whose
 /// target is a commit is a branch's head; a ref under another prefix, a
-/// target that is no commit, and an oid the port cannot carry answer
-/// None. The reader is given no asking, so it reads the answer's own
-/// name out ([`branch_named`]) and the read holds it to the branch
-/// asked.
-pub fn branch(body: &[u8]) -> Got<Option<wit_site::CommitId>> {
-    branch_named(body)?.map(|(_, commit)| commit).transpose()
-}
-
-/// The branch read (`Branch`), as [`branch`], the name of the branch
-/// the site answered beside its commit or its own word, so the read
-/// holds the name first.
+/// target that is no commit, and an oid the port cannot carry are no
+/// answer. The reader is given no asking, so it names the branch the
+/// site answered beside its commit or its own word, and the read holds
+/// the name to the branch asked first.
 pub fn branch_named(body: &[u8]) -> Got<HeldRef<wit_site::CommitId>> {
     branch_of(body).ok_or(Unread::Malformed)
 }
@@ -1020,15 +1011,10 @@ fn head_of(at: &Value) -> Option<wit_site::CommitId> {
 
 /// The one tag read (`OneTag`): the peeled commit a tag names. A target
 /// that is a tag peels to its target's commit, through at most three
-/// tags; a target that names no commit answers None, as does a ref the
-/// site holds not.
-pub fn one_tag(body: &[u8]) -> Got<wit_site::CommitId> {
-    one_tag_named(body)?.1
-}
-
-/// The one tag read (`OneTag`), as [`one_tag`], the name of the ref the
-/// site answered beside its peeled commit or its own word, so the read
-/// holds the name to the tag asked first.
+/// tags; a target that names no commit is no answer, as is a ref the
+/// site holds not. The name of the ref the site answered stands beside
+/// the commit or its own word, so the read holds the name to the tag
+/// asked first.
 pub fn one_tag_named(body: &[u8]) -> Held<String, wit_site::CommitId> {
     one_tag_of(body).ok_or(Unread::Malformed)
 }
@@ -1046,28 +1032,6 @@ fn one_tag_of(body: &[u8]) -> Option<(String, Got<wit_site::CommitId>)> {
         .and_then(|target| peel(target, 0))
         .ok_or(Unread::Malformed);
     Some((name, commit))
-}
-
-/// The tags read (`Tags`): the project's tags, as GitHub lists refs,
-/// whole. The page must be the list: a page info saying more follows is
-/// cut, and a count that does not say as many as the nodes give is
-/// inconsistent.
-pub fn tags(body: &[u8]) -> Got<wit_site::WholeTag> {
-    worded(tags_of(body))
-}
-
-/// The tags answer read.
-fn tags_of(body: &[u8]) -> Read<wit_site::WholeTag> {
-    let answer = data(body)?;
-    let (total, has_next, _end, nodes) = refs_of(&answer)?;
-    let tags = tags_in(&nodes)?;
-    if has_next {
-        return Some(Err(Unread::Cut));
-    }
-    if total != nodes.len() as u64 {
-        return Some(Err(Unread::Inconsistent));
-    }
-    Some(Ok(tags))
 }
 
 /// The recent tags read (`Tags`): the first tags of the list, with
@@ -1108,8 +1072,8 @@ pub struct TagsPage {
     pub tags: wit_site::WholeTag,
 }
 
-/// The tags page read (`Tags`): one page of the walked list, the
-/// walk's own per-page read beside the standing whole read above.
+/// The tags page read (`Tags`): one page of the walked list. The walk
+/// holds the pages to the count.
 pub fn tags_page(body: &[u8]) -> Got<TagsPage> {
     worded(tags_page_of(body))
 }
@@ -1129,31 +1093,6 @@ fn tags_page_of(body: &[u8]) -> Read<TagsPage> {
         listed: nodes.len(),
         tags,
     }))
-}
-
-/// The checks read (`BranchChecks`): the newest run of each App and
-/// name beside the status contexts, and what they add up to. None when
-/// the site holds no such ref. Runs of different Apps of one name are
-/// both held, and a status context is never collapsed with a run of its
-/// name. A list the answer cannot vouch whole answers None.
-pub fn checks(body: &[u8]) -> Got<wit_site::Checks> {
-    let (_, read) = branch_checks_named(body)?.ok_or(Unread::Malformed)?;
-    read.map(|(_, checks)| checks)
-}
-
-/// The branch's head and its checks (`BranchChecks`): the commit the
-/// branch names and its checks, None when the site holds no such branch.
-pub fn branch_checks(body: &[u8]) -> Got<Option<(wit_site::CommitId, wit_site::Checks)>> {
-    branch_checks_named(body)?.map(|(_, read)| read).transpose()
-}
-
-/// The branch's head and its checks (`BranchChecks`), as
-/// [`branch_checks`], the name of the branch the site answered beside
-/// its head and checks or its own word, so the read can hold the name
-/// to the branch asked first.
-pub fn branch_checks_named(body: &[u8]) -> Got<HeldRef<HeadChecks>> {
-    let page = head_page(body)?;
-    Ok(page.map(|(name, page)| (name, page.and_then(|page| head_checks(page, Vec::new())))))
 }
 
 // The ticket realm's readers, the blueprint edits and the board's files.
@@ -1914,33 +1853,6 @@ fn versions_of(conn: &Value) -> Read<Vec<wit_site::Edit>> {
     Some(Ok(edits))
 }
 
-/// Whether a comment node is the answered repository's own: the node
-/// names its repository, and that repository's id is `here`, the id of
-/// the answered repository. A global id names no repository, so a node
-/// that names none, or another, is no comment of this project.
-fn comment_is_here(node: &Value, here: &str) -> bool {
-    node.get("repository")
-        .and_then(|r| text(r, "id"))
-        .is_some_and(|id| !id.is_empty() && id == here)
-}
-
-/// The comment node of a CommentsHistory answer, and its versions: an
-/// IssueComment of the answered repository (`here`) with its id, its
-/// history whole.
-fn comment_of(node: &Value, here: &str) -> Read<(String, Vec<wit_site::Edit>)> {
-    if !node.is_object() || text(node, "__typename")? != "IssueComment" {
-        return None;
-    }
-    if !comment_is_here(node, here) {
-        return None;
-    }
-    let id = text(node, "id").filter(|s| !s.is_empty())?.to_string();
-    let edits = take!(versions_of(
-        node.get("userContentEdits").filter(|c| !c.is_null())?
-    ));
-    Some(Ok((id, edits)))
-}
-
 /// The issue node of a BodiesHistory answer, and its versions: the
 /// number it names, its creation stamp, and its history whole.
 fn issue_of(node: &Value) -> Read<(String, Vec<wit_site::Edit>)> {
@@ -2234,31 +2146,15 @@ pub struct TypedHistory {
     pub next: Option<String>,
 }
 
-/// The history read (`IssueEvents`) with each event's `__typename`, as
-/// [`history`] reads it.
-pub fn history_typed(body: &[u8]) -> Got<TypedHistory> {
-    history_numbered(body)?.1
-}
-
-/// The history read (`IssueEvents`) as [`history_typed`] reads it, the
-/// number of the issue the site answered beside its page or its own
-/// word.
-pub fn history_numbered(body: &[u8]) -> Held<u64, TypedHistory> {
-    history_of(body).ok_or(Unread::Malformed)
-}
-
 /// The history read (`IssueEvents`): the ticket's events, oldest first
 /// as the site lists them, the three of one second put additions first,
 /// an event whose label no mark can have dropped, and a node the site
-/// holds not skipped. A page that says more follows must give the cursor
-/// to read on from (the recent tags' precedent); a last page is the
-/// whole of what the one answer saw.
-pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
-    let typed = history_typed(body)?;
-    Ok(wit_site::TookTicketEvent {
-        items: typed.events.into_iter().map(|(_, event)| event).collect(),
-        more: typed.next.is_some(),
-    })
+/// holds not skipped, each with its `__typename`; and the number of the
+/// issue the site answered beside its page or its own word. A page that
+/// says more follows must give the cursor to read on from (the recent
+/// tags' precedent); a last page is the whole of what the one answer saw.
+pub fn history_numbered(body: &[u8]) -> Held<u64, TypedHistory> {
+    history_of(body).ok_or(Unread::Malformed)
 }
 
 /// The history answer read, the issue's number first; None where no
@@ -2323,92 +2219,6 @@ fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHisto
         events: items,
         next,
     })
-}
-
-/// The nodes answer of the CommentsHistory document: the data node's
-/// nodes array, with every null vouched by its own errors entry naming
-/// that index (the shape of a deliberate `nodes: [.., null]` with a
-/// `NOT_FOUND` per missing id). A body whose errors name anything other
-/// than a null node is no answer at all: only a missing node may carry
-/// an error, and an erroring non-null node is the whole read refused.
-fn nodes_answer(body: &[u8]) -> Option<(String, Vec<Value>)> {
-    let mut whole: Value = serde_json::from_slice(body).ok()?;
-    let answer = whole.as_object_mut()?;
-    let data = answer.get_mut("data").filter(|d| !d.is_null())?;
-    let repository = data.get("repository").filter(|r| r.is_object())?;
-    let here = text(repository, "id")
-        .filter(|i| !i.is_empty())?
-        .to_string();
-    // The nodes leave the tree by ownership: the vendored serde_json
-    // holds no into_array, so the object arm lifts the array out.
-    let nodes = match data.as_object_mut()?.remove("nodes") {
-        Some(Value::Array(nodes)) => nodes,
-        _ => return None,
-    };
-    let errors = match answer.get("errors") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(errors) => errors.as_array()?.to_vec(),
-    };
-    for (index, node) in nodes.iter().enumerate() {
-        if node.is_null() {
-            let named = errors.iter().any(|error| {
-                error
-                    .get("path")
-                    .and_then(Value::as_array)
-                    .is_some_and(|path| {
-                        path.len() == 2
-                            && path[0].as_str() == Some("nodes")
-                            && path[1].as_u64() == Some(index as u64)
-                    })
-            });
-            if !named {
-                return None;
-            }
-        }
-    }
-    let named_all = errors.iter().all(|error| {
-        error
-            .get("path")
-            .and_then(Value::as_array)
-            .is_some_and(|path| {
-                path.len() == 2
-                    && path[0].as_str() == Some("nodes")
-                    && path[1]
-                        .as_u64()
-                        .is_some_and(|i| (i as usize) < nodes.len() && nodes[i as usize].is_null())
-            })
-    });
-    if !named_all {
-        return None;
-    }
-    Some((here, nodes))
-}
-
-/// The note edits read (`CommentsHistory`): the whole edit history of the
-/// one comment the site answered, oldest first. The nodes must be the one
-/// comment the read asked for; a history that may hold more, a deleted
-/// version, a node that is no comment and a comment of another
-/// repository are no answer.
-pub fn note_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
-    worded(note_edits_of(body))
-}
-
-/// The note edits answer read.
-fn note_edits_of(body: &[u8]) -> Read<wit_site::WholeEdit> {
-    let (here, nodes) = nodes_answer(body)?;
-    let mut read: Option<wit_site::WholeEdit> = None;
-    for node in nodes {
-        match node {
-            Value::Null => {}
-            comment => {
-                if read.is_some() {
-                    return None;
-                }
-                read = Some(take!(comment_of(&comment, &here)).1);
-            }
-        }
-    }
-    read.map(Ok)
 }
 
 // --------------------------------- the by-number comment edits document
@@ -2726,16 +2536,10 @@ pub fn note_edits_history(page: &EditsPage, asked: u64) -> Option<Got<wit_site::
 }
 
 /// The body edits read (`BodiesHistory`): the whole edit history of the
-/// one blueprint the read asked for, oldest first. The answer must hold
+/// one blueprint the read asked for, oldest first, the number the site
+/// answered beside its history or its own word. The answer must hold
 /// exactly one of the ten aliases: none is no answer, and two name no
 /// single asked blueprint.
-pub fn body_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
-    body_edits_numbered(body)?.1
-}
-
-/// The body edits read (`BodiesHistory`) as [`body_edits`] reads it,
-/// the number of the one blueprint the site answered beside its history
-/// or its own word.
 pub fn body_edits_numbered(body: &[u8]) -> Held<u64, wit_site::WholeEdit> {
     let mut asked = data(body)
         .as_ref()
@@ -2760,14 +2564,9 @@ pub fn body_edits_of(body: &[u8]) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
 
 /// The blockers read (`IssueBlockersCounted`): what the ticket waits on, whole:
 /// the count its nodes, each a change or ticket named here or there,
-/// with its state, the site's word for a merged change held as merged.
-pub fn blockers(body: &[u8]) -> Got<wit_site::WholeBlocker> {
-    blockers_numbered(body)?.1
-}
-
-/// The blockers read (`IssueBlockersCounted`) as [`blockers`] reads it, the
-/// number of the issue the site answered beside its blockers or its own
-/// word.
+/// with its state, the site's word for a merged change held as merged;
+/// and the number of the issue the site answered beside its blockers or
+/// its own word.
 pub fn blockers_numbered(body: &[u8]) -> Held<u64, wit_site::WholeBlocker> {
     blockers_answer(body).ok_or(Unread::Malformed)
 }
@@ -2801,30 +2600,6 @@ fn blocked_by_of(issue: &Value, here: Option<u64>) -> Read<wit_site::WholeBlocke
         out.push(wit_site::Blocker { on, state });
     }
     Some(with_unseen_blockers(out, take!(open_blockers(issue))))
-}
-
-/// The parts read (`IssuePartsCounted`): the ticket's parts, whole: the count
-/// its nodes, the page info saying nothing follows, each part named here
-/// or there with its open word.
-pub fn parts(body: &[u8]) -> Got<wit_site::WholePart> {
-    parts_numbered(body)?.1
-}
-
-/// The parts read (`IssuePartsCounted`) as [`parts`] reads it, the number of
-/// the issue the site answered beside its parts or its own word.
-pub fn parts_numbered(body: &[u8]) -> Held<u64, wit_site::WholePart> {
-    parts_answer(body).ok_or(Unread::Malformed)
-}
-
-/// The parts answer read, the issue's number first.
-fn parts_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholePart>)> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    // The document selects the project's id: an answer without it is no answer.
-    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
-    let issue = repository.get("issue").filter(|i| i.is_object())?;
-    let number = positive_number(issue)?;
-    Some((number, worded(parts_of(issue, here))))
 }
 
 /// One page of a ticket's walked connection, the parts today, and the
@@ -2930,14 +2705,10 @@ fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool, usize)> {
 
 /// The recent and the search reads (`SearchIssues`): the first digests of
 /// the search, with whether the site holds more, which is the page
-/// info's word. A node of another kind is no item of this read and is
-/// skipped; a digest that cannot be read whole is no answer.
-pub fn recent(body: &[u8]) -> Got<wit_site::TookTicketDigest> {
-    recent_given(body).map(|(took, _)| took)
-}
-
-/// The recent and the search reads beside how many raw nodes the search
-/// gave, which the handle holds to the call's `first`.
+/// info's word, beside how many raw nodes the search gave, which the
+/// handle holds to the call's `first`. A node of another kind is no item
+/// of this read and is skipped; a digest that cannot be read whole is no
+/// answer.
 pub fn recent_given(body: &[u8]) -> Got<(wit_site::TookTicketDigest, usize)> {
     worded(recent_answer(body))
 }
@@ -2957,13 +2728,9 @@ fn recent_answer(body: &[u8]) -> Read<(wit_site::TookTicketDigest, usize)> {
 }
 
 /// The blueprint search read (`SearchIssues`): the first hits of the
-/// search, each its number, its title and its open word.
-pub fn blueprint_hits(body: &[u8]) -> Got<wit_site::TookBlueprintHit> {
-    blueprint_hits_given(body).map(|(took, _)| took)
-}
-
-/// The blueprint search read beside how many raw nodes the search gave,
-/// which the handle holds to the call's `first`.
+/// search, each its number, its title and its open word, beside how many
+/// raw nodes the search gave, which the handle holds to the call's
+/// `first`.
 pub fn blueprint_hits_given(body: &[u8]) -> Got<(wit_site::TookBlueprintHit, usize)> {
     blueprint_hits_of(body).ok_or(Unread::Malformed)
 }
@@ -2983,28 +2750,6 @@ fn blueprint_hits_of(body: &[u8]) -> Option<(wit_site::TookBlueprintHit, usize)>
         })
         .collect::<Option<Vec<_>>>()?;
     Some((wit_site::TookBlueprintHit { items, more }, given))
-}
-
-/// The closed-since read (`ClosedSince`): the tickets closed since the
-/// time the host filled, whole: the page info saying nothing follows,
-/// each one closed, its closing time, its closer, its count of parts and
-/// the merged changes that closed it.
-pub fn closed_since(body: &[u8]) -> Got<wit_site::WholeClosedTicket> {
-    worded(closed_since_answer(body))
-}
-
-/// The closed-since answer read.
-fn closed_since_answer(body: &[u8]) -> Read<wit_site::WholeClosedTicket> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    // The document selects the project's id: an answer without it is no answer.
-    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
-    let issues = repository.get("issues").filter(|i| !i.is_null())?;
-    let mut out = Vec::new();
-    for node in take!(last_page(issues, CLOSED_PAGE)) {
-        out.push(take!(closed_ticket_of(node, here)));
-    }
-    Some(Ok(out))
 }
 
 /// The kinds read (`IssueTypes`): the types of ticket the site holds,
@@ -3088,27 +2833,6 @@ fn marks_page_answer(body: &[u8]) -> Read<MarksPage> {
         held.push(take!(mark_held_of(node)));
     }
     Some(Ok(MarksPage { page, nodes: held }))
-}
-
-/// The list read (`IssueList`): the filter's tickets, whole: the page
-/// info saying nothing follows, and every digest read whole beside its
-/// marks, its labels and its parent.
-pub fn list(body: &[u8]) -> Got<wit_site::WholeTicketDigest> {
-    worded(list_answer(body))
-}
-
-/// The list answer read.
-fn list_answer(body: &[u8]) -> Read<wit_site::WholeTicketDigest> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    // The document selects the project's id: an answer without it is no answer.
-    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
-    let issues = repository.get("issues").filter(|i| !i.is_null())?;
-    let mut out = Vec::new();
-    for node in take!(last_page(issues, ONE_PAGE)) {
-        out.push(take!(digest_of(node, here)));
-    }
-    Some(Ok(out))
 }
 
 /// The count read (`SearchCount`): how many the search finds, the
@@ -3941,41 +3665,6 @@ pub(crate) fn work_item_in(
 /// The cut of a queue page's own text, the factory's `CUT_TEXT`.
 pub(crate) const CUT_TEXT: usize = 200;
 
-/// The open work read (`OpenWorkCounted`): the open issues of the one page, each
-/// its own answer, in the site's order. The page must be the list: no
-/// page info saying more follows, and the count saying as many as the
-/// nodes give. A null node has no number to fail and fails the read, as
-/// does a number given twice; an issue that does not read whole fails its
-/// entry alone. The control is none: no host asks it, so a component
-/// answers none.
-pub fn open_work(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    worded(open_work_answer(body))
-}
-
-/// The open work answer read.
-fn open_work_answer(body: &[u8]) -> Read<Vec<(String, Got<wit_site::WorkItem>)>> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    // The document selects the project's id: an answer without it is no answer.
-    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
-    let issues = repository.get("issues").filter(|i| !i.is_null())?;
-    let total = issues.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = take!(last_page(issues, WORK_PAGE));
-    let mut out = Vec::new();
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    for node in &nodes {
-        let number = number_of(node)?;
-        if !seen.insert(number.clone()) {
-            return Some(Err(Unread::Inconsistent));
-        }
-        out.push((number, worded(work_item_of(node, here))));
-    }
-    if let Err(word) = counted(total, nodes.len(), Some(WORK_PAGE)) {
-        return Some(Err(word));
-    }
-    Some(Ok(out))
-}
-
 /// One aliased node of the blockers question as a blocker, None when the
 /// item is no item of this read: a type the ports carry not, and a state
 /// the kind does not give, each fails its entry alone.
@@ -4380,28 +4069,18 @@ fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
     }))
 }
 
-/// The activity read (`PullEvents`): the change's events in the site's
-/// order, which is the order (Decided 126): every kind the copy knows
-/// kept, an unknown kind kept as unknown when its node carries its time,
-/// a review not yet submitted not listed, a label no mark can have
-/// dropped, and the page info's word on whether the site holds more. A
-/// page that says more follows must give the cursor to read on from
-/// (the history's precedent); the times never reorder the list.
-pub fn activity(body: &[u8]) -> Got<wit_site::TookChangeEvent> {
-    let (events, next) = activity_numbered(body)?.1?;
-    Ok(wit_site::TookChangeEvent {
-        items: events,
-        more: next.is_some(),
-    })
-}
-
 /// One page of a change's activity read forward: its events in the
 /// site's order, and the cursor to read on from where more follows.
 pub type ActivityPage = (Vec<wit_site::ChangeEvent>, Option<String>);
 
-/// The activity read (`PullEvents`) as [`activity`] reads it, the
-/// number of the pull request the site answered beside its page or its
-/// own word.
+/// The activity read (`PullEvents`): the change's events in the site's
+/// order, which is the order (Decided 126): every kind the copy knows
+/// kept, an unknown kind kept as unknown when its node carries its time,
+/// a review not yet submitted not listed, a label no mark can have
+/// dropped; and the number of the pull request the site answered beside
+/// its page or its own word. A page that says more follows must give the
+/// cursor to read on from (the history's precedent); the times never
+/// reorder the list.
 pub fn activity_numbered(body: &[u8]) -> Held<u64, ActivityPage> {
     activity_of(body).ok_or(Unread::Malformed)
 }

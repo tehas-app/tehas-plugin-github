@@ -87,14 +87,14 @@
 //!   whole, with its own reads, its closes lines and its settle.
 
 use serde_json::{json, Value};
-use tehas_ports::{Lost, Outcome, Refusal, Unread};
+use tehas_ports::{Lost, Outcome, Refusal};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::outcome_to_world;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::foreign_text;
 use crate::routes::{self, no_words, Call, Kind, Mapping};
-use crate::status;
+use crate::status::{self, inconsistent, invalid, malformed};
 use crate::transport::{self, Transport};
 use crate::writes_change::{self, head_call, here_of, read_pull, Here};
 use crate::writes_rest::{may_have_landed, unsent, Did, Reader, Settled, Writer};
@@ -1064,20 +1064,8 @@ fn stopped(
     }
 }
 
-fn invalid() -> Outcome {
-    Outcome::Refused(Refusal::Invalid)
-}
-
 fn exists() -> Outcome {
     Outcome::Refused(Refusal::Exists)
-}
-
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
-}
-
-fn inconsistent() -> Outcome {
-    Outcome::Unread(Unread::Inconsistent)
 }
 
 /// The ports' word for a standing open change of another base: the

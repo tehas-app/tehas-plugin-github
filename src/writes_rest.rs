@@ -780,6 +780,19 @@ fn read_once<T: Transport, V>(
     }
 }
 
+/// The arguments of a read of the issue or the change `number`.
+pub(crate) fn arguments(number: &str) -> Vec<(String, String)> {
+    vec![("number".to_string(), number.to_string())]
+}
+
+/// The arguments of a write to the issue `number`, a comment on a change
+/// among them: the shared issue writes bind their issue as the intent's `no`
+/// (src/routes.json, tehas-app/tehas-factory#4684), which the host fills and
+/// holds to the call's own.
+pub(crate) fn bound(number: &str) -> Vec<(String, String)> {
+    vec![("no".to_string(), number.to_string())]
+}
+
 /// A failure of a read before any write, with nothing sent: whatever
 /// it met, a passing failure of the read says no write left (the
 /// factory's port/mod.rs:55-63, `unsent`). The one copy the realms

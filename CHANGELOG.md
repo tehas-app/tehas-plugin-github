@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v2.1.0-rc.2 (2026-12-27)
+
+The second release candidate of the plugin for tehas 2.3. It does what v2.1.0-rc.1 does, with code that stood there twice written once. It is published only after every Kani proof has passed on its commit. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. Coming from v2.0.3, read the section of v2.1.0-rc.1 too: it tells what is new since then, and every known issue.
+
+### Changes
+
+- Readers of a whole list that only the tests still used are gone. Their tests now hold the readers the plugin uses, and some that hold a list cut short are new.
+- Helpers that stood there several times stand there once.
+- No question to GitHub, no answer to tehas and no stored query changes.
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one pins it and checks its sum before it uses it.
+- This release needs tehas v2.3.0-beta.4 or later. tehas 2.2 and earlier refuse its manifest: stay on the v2.0 line there.
+- Behind an industry, a factory takes this version only after the industry has it.
+- Your GitHub App needs no new permission.
+
+### Known issues
+
+- The known issues of v2.1.0-rc.1 stand here too.
+
 ## v2.1.0-rc.1 (2026-12-27)
 
 The first release candidate of the plugin for tehas 2.3. It does what v2.1.0-beta.5 does, with code that nothing used taken out, and this release is published only after every Kani proof has passed on its commit. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. This section is whole for a reader who comes from v2.0.3: what is new since then, and every known issue.

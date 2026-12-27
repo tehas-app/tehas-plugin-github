@@ -31,6 +31,7 @@ use crate::reads_identity::ACCOUNT_BY_ID;
 use crate::reads_rest;
 use crate::reads_rest::issue::Ask;
 use crate::routes::{self, Call};
+use crate::status::malformed;
 
 /// The rest list the read asks: the repository's issues, the creator's
 /// word, every state, newest created first, under the route's keys.
@@ -138,7 +139,7 @@ fn account_login<A: Ask>(host: &mut A, id: u64) -> Result<String, Outcome> {
 
 /// The call of the account read: the id under the route's one word,
 /// the host filling the credential.
-fn account_call(id: u64) -> Call {
+pub(crate) fn account_call(id: u64) -> Call {
     Call {
         arguments: vec![("id".to_string(), id.to_string())],
         query: Vec::new(),
@@ -204,11 +205,6 @@ fn listed_page(body: &[u8]) -> Result<Vec<Listed>, Outcome> {
     let root: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     let items = root.as_array().ok_or_else(malformed)?;
     items.iter().map(listed).collect()
-}
-
-/// The ports' `Unread(Malformed)`, spelled once for the page arm.
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
 }
 
 /// One issue of the list, None where a field every issue has does not

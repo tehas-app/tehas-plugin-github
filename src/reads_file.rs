@@ -27,28 +27,18 @@
 
 use serde_json::Value;
 
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::reads_rest::issue::Ask;
 use crate::routes::{self, Call};
+use crate::status::{invalid, malformed};
 
 /// The contents read by path, the `ref` key naming the revision.
 pub const CONTENTS: &str = "contents.get";
 
 /// The git blob read by sha, the follow of the pair.
 pub const BLOB: &str = "git.blob.get";
-
-/// The ports' `Unread(Malformed)`, spelled once for the arms.
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
-}
-
-/// The ports' `Refused(Invalid)`, spelled once for the refusals before
-/// any request.
-fn invalid() -> Outcome {
-    Outcome::Refused(Refusal::Invalid)
-}
 
 /// What the contents read holds of a file, and what the blob read
 /// holds beside it: the kind the contents answer gives, the size the

@@ -9,7 +9,7 @@ use tehas_ports::Unread;
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
 use crate::reads_aliases::{aliases, Alias};
-use crate::reads_graphql::{self, from_iso, Got, ItemState, Selects};
+use crate::reads_graphql::{self, from_iso, take, Got, ItemState, Selects};
 use crate::reads_open_work::{self, Events, History, CLOSERS_PAGE};
 
 /// The places of one question: the variable each takes its ticket's number
@@ -52,14 +52,6 @@ pub fn work_items(body: &[u8], asked: Asked<'_>) -> Got<Vec<Alias<Item>>> {
 
 /// One ticket read, None where it does not parse.
 fn item_of(node: &Value, here: Option<u64>, asked: Asked<'_>) -> Option<Got<Item>> {
-    macro_rules! take {
-        ($read:expr) => {
-            match $read? {
-                Ok(value) => value,
-                Err(word) => return Some(Err(word)),
-            }
-        };
-    }
     let selects = Selects {
         closers: false,
         mentions: false,

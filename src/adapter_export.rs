@@ -57,7 +57,7 @@ use crate::answer_size::{held, outgrown, Room, ANSWER_ROOM, CUT_ROOM, LIST_ROOM}
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as world;
 use crate::reads_graphql::{Asked, Slot, ALIASES};
-use crate::routes::{self, Call};
+use crate::routes::{self, no_words, Call};
 use crate::status;
 use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::Gate;
@@ -1568,19 +1568,6 @@ fn serving(port: &str, method: &str) -> Serving {
     Serving::Ask {
         mapping,
         operation: operation.to_string(),
-    }
-}
-
-/// A call of no words of its own: for a gate that serves an operation
-/// whose method gives none, so the builder meets exactly what the
-/// caller did not give.
-fn no_words() -> Call {
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
     }
 }
 

@@ -1,8 +1,7 @@
 //! The typed readers of the open-work pages that ask more than the plain
 //! queue page: `OpenWorkEventsCounted`, `OpenWorkChangesCounted` and
 //! `OpenWorkEventsChangesCounted` of the corpus. Each decodes one document's
-//! 2xx answer into the ports' value: the queue page, read as
-//! [`crate::reads_graphql::open_work`] reads it, with each issue's
+//! 2xx answer into the ports' value: the queue page, with each issue's
 //! history read from the events the page holds and its open closing
 //! changes read from the changes the site links as closing it. What the
 //! document does not ask stands as a list not read: empty, with the word
@@ -13,22 +12,19 @@
 //! events of the kinds the page asks, the rule that those events must
 //! vouch for the labels the issue carries, and the ten open changes that
 //! close each issue, each a whole change's digest read as `open_changes`
-//! reads it. Where the factory reads a cut page again on its own, the
-//! plain readers here have no second question to ask
-//! (tehas-factory#3325): a list the one answer cannot vouch whole is no
-//! whole answer and reads the ports' unread word for why, `Cut` where
-//! the page says more stands outside it than the one answer holds,
-//! `Inconsistent` where a count disagrees with the nodes it gives or
-//! the events do not vouch for the marks the issue carries, and
-//! `Malformed` only for an answer that does not parse as its document.
-//! A plain page that carries `errors` is no answer at all, as in every
-//! reader here. The walked page reads GitHub's errors by their paths,
-//! as the factory's `issue_page` does: its data answers beside errors
-//! that all lie under its issues, each error under one issue's node
-//! failing that item alone with its own word (forbidden where the error
-//! says FORBIDDEN, else inconsistent) while the rest of the page
-//! answers whole; an error outside the issue nodes, one whose place the
-//! read cannot name, or data that does not parse fails the read whole.
+//! reads it. A list one answer cannot vouch whole is no whole answer and
+//! reads the ports' unread word for why, `Cut` where the page says more
+//! stands outside it than the one answer holds, `Inconsistent` where a
+//! count disagrees with the nodes it gives or the events do not vouch
+//! for the marks the issue carries, and `Malformed` only for an answer
+//! that does not parse as its document. The page reads GitHub's errors
+//! by their paths, as the factory's `issue_page` does: its data answers
+//! beside errors that all lie under its issues, each error under one
+//! issue's node failing that item alone with its own word (forbidden
+//! where the error says FORBIDDEN, else inconsistent) while the rest of
+//! the page answers whole; an error outside the issue nodes, one whose
+//! place the read cannot name, or data that does not parse fails the
+//! read whole.
 //! A ticket whose history the walked page cannot vouch is handed on as
 //! busy, with the plan of the apart read the caller asks of the
 //! ticket's own document (see [`Apart`]). By the
@@ -49,31 +45,13 @@ use tehas_ports::Unread;
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
-use crate::reads_graphql::{self, Got};
+use crate::reads_graphql::{self, take, worded, Got};
 use crate::ticket_closers::{page_note, OPEN_MAX};
 
 /// A reader's answer inside the module: None is an answer that does not
 /// parse as its document, and `Some(Err(word))` one that parses and is
 /// no value for the word's reason.
 type Read<T> = Option<Got<T>>;
-
-/// The value of an inner read, or the read's own word handed on: a part
-/// of the answer that is no value makes the whole answer none for the
-/// same reason. None (no parse) stays None.
-macro_rules! take {
-    ($read:expr) => {
-        match $read? {
-            Ok(value) => value,
-            Err(word) => return Some(Err(word)),
-        }
-    };
-}
-
-/// The answer of a read in the ports' words: what does not parse is
-/// `Malformed`.
-fn worded<T>(read: Read<T>) -> Got<T> {
-    read.unwrap_or(Err(Unread::Malformed))
-}
 
 /// The open issues one queue page asks for, the factory's `ISSUE_PAGE`.
 const WORK_PAGE: usize = 25;
@@ -100,38 +78,6 @@ pub const PAGE_LADDER: [usize; 4] = [WORK_PAGE, 12, 6, 5];
 /// `CLOSING_MAX`. What more an issue has is read apart
 /// ([`crate::ticket_closers`]).
 const CLOSING_MAX: usize = 10;
-
-/// The open work read of the page with events (`OpenWorkEventsCounted`): the
-/// open issues of the one page, each its own answer, in the site's
-/// order, each ticket with its history read from the events the page
-/// holds. The closing changes are what this document does not ask: a
-/// list not read. The page itself must be the list, as in
-/// [`crate::reads_graphql::open_work`]: a null node, a number given
-/// twice, a page info saying more follows and a count the nodes do not
-/// reach fail the read; an issue whose own parts do not read whole
-/// fails its entry alone, and so does one whose events the one answer
-/// cannot vouch.
-pub fn open_work_events(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    worded(queue_page(body, Events::Every, false, &[]))
-}
-
-/// The open work read of the page with the closing changes
-/// (`OpenWorkChangesCounted`): the open issues of the one page, each with the
-/// open changes of this project the site links as closing it, read as
-/// `open_changes` reads a change. The history is what this document
-/// does not ask: a list not read. The page is held to as in
-/// [`open_work_events`].
-pub fn open_work_changes(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    worded(queue_page(body, Events::NotAsked, true, &[]))
-}
-
-/// The open work read of the page with both (`OpenWorkEventsChangesCounted`):
-/// each issue with its history read from the page's events and its open
-/// closing changes read from the page's links, as the dispatcher's poll
-/// asks the queue.
-pub fn open_work_events_changes(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    worded(queue_page(body, Events::Every, true, &[]))
-}
 
 /// The events a read asks of each ticket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,28 +173,21 @@ pub fn work_page(
     not_read: &[String],
     notes: bool,
 ) -> Got<WorkPage> {
-    worded(page_answer(body, events, changes, not_read, true, notes))
+    worded(page_answer(body, events, changes, not_read, notes))
 }
 
-/// The queue page read, walked and plain alike: for a walk, more
-/// standing outside is the walk's to answer; a plain page saying so is
-/// `Cut` and must count its nodes. A number twice is `Inconsistent`.
-/// The walked page takes its data beside the errors that all lie under
-/// its issues, each such error failing its item alone; the plain page
-/// holds its answer by `data`, which no error survives.
+/// The walked queue page read: more standing outside is the walk's to
+/// answer, as is the count. A number twice is `Inconsistent`. The page
+/// takes its data beside the errors that all lie under its issues, each
+/// such error failing its item alone.
 fn page_answer(
     body: &[u8],
     events: Events,
     changes: bool,
     not_read: &[String],
-    walked: bool,
     notes: bool,
 ) -> Read<WorkPage> {
-    let (answer, placed) = if walked {
-        reads_graphql::page_data(body)?
-    } else {
-        (reads_graphql::data(body)?, Vec::new())
-    };
+    let (answer, placed) = reads_graphql::page_data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     // The document selects the project's id: an answer without it is no answer.
     let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
@@ -257,14 +196,6 @@ fn page_answer(
     let nodes = reads_graphql::nodes_of(issues, WORK_PAGE)?;
     let page = issues.get("pageInfo").filter(|p| !p.is_null())?;
     let more = page.get("hasNextPage").and_then(Value::as_bool)?;
-    if !walked {
-        if more {
-            return Some(Err(Unread::Cut));
-        }
-        if let Err(word) = reads_graphql::counted(total, nodes.len(), Some(WORK_PAGE)) {
-            return Some(Err(word));
-        }
-    }
     // An error naming a place the page's nodes do not reach names no
     // item the read could answer with a number: the read whole does
     // not add up.
@@ -585,37 +516,6 @@ pub fn kept(not_read: &[String], labels: &[String]) -> Vec<String> {
         .filter(|label| !not_read.iter().any(|skip| skip == *label))
         .cloned()
         .collect()
-}
-
-/// The queue page of one of the three documents: the open issues, each
-/// named by its number and answered on its own, in the site's order.
-/// `events` and `changes` say what the document asked beside the plain
-/// item; the page itself is read as the plain read reads it.
-fn queue_page(
-    body: &[u8],
-    events: Events,
-    changes: bool,
-    not_read: &[String],
-) -> Read<Vec<(String, Got<wit_site::WorkItem>)>> {
-    page_answer(body, events, changes, not_read, false, false).map(|page| {
-        page.map(|page| {
-            page.items
-                .into_iter()
-                .map(|item| {
-                    let answer = match item.answer {
-                        ItemAnswer::Whole(work) => Ok(*work),
-                        ItemAnswer::Unread(word) => Err(word),
-                        // The plain page holds its answer by `data`,
-                        // which no error survives: no item of it is
-                        // refused by the site, and one standing so
-                        // fails closed.
-                        ItemAnswer::Forbidden => Err(Unread::Inconsistent),
-                    };
-                    (item.number, answer)
-                })
-                .collect()
-        })
-    })
 }
 
 /// One open issue of the page as its work item: the plain item as

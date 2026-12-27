@@ -24,6 +24,7 @@ use tehas_ports::{Outcome, Refusal};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
+use crate::status::invalid;
 use crate::writes_rest::{Did, Field, Piece};
 
 // ------------------------------------------------------ marker words
@@ -1664,10 +1665,6 @@ fn kept_range(text: &str) -> (usize, usize) {
         .map(str::len)
         .sum::<usize>();
     (blank, text.len())
-}
-
-fn invalid() -> Outcome {
-    Outcome::Refused(Refusal::Invalid)
 }
 
 #[cfg(test)]

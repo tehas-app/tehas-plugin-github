@@ -45,6 +45,7 @@ use crate::reads_graphql::{self, Got, ItemState};
 use crate::reads_lists::stamp;
 use crate::reads_rest::issue::Ask;
 use crate::routes::{self, Call};
+use crate::status::malformed;
 
 /// The closed queue page: the tickets of the repository closed since a
 /// time, newest updated first, the host filling the repository alone.
@@ -349,9 +350,4 @@ fn standing(node: &Value, not_before: Option<wit_site::At>) -> Result<Standing, 
         // read.
         None => Err(malformed()),
     }
-}
-
-/// The ports' `Unread(Malformed)`, spelled once for the page arms.
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
 }

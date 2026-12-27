@@ -261,6 +261,38 @@ struct SinkCase {
     args: &'static [(&'static str, &'static str)],
 }
 
+/// Each link opens its own request: the origin, the method, the path and the
+/// caller's words of its route, no header, and nothing asked by the component.
+fn each_is_fetched_as_it_stands(cases: &[SinkCase]) {
+    for case in cases {
+        let got = Blueprints::default()
+            .fetch(case.link.to_string(), "1048576".to_string())
+            .unwrap_or_else(|outcome| panic!("{}: {outcome:?}", case.link));
+        assert_eq!(got.origin, case.origin, "{}", case.link);
+        assert_eq!(got.method, case.method, "{}", case.link);
+        assert_eq!(got.path, case.path, "{}", case.link);
+        assert_eq!(
+            got.args,
+            case.args
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<Vec<_>>(),
+            "{}: the caller's words of the route alone",
+            case.link
+        );
+        assert!(
+            got.headers.is_empty(),
+            "{}: no token on the road, the credential is the gate's",
+            case.link
+        );
+        assert!(
+            <Site as wit_site::Guest>::meter().is_empty(),
+            "{}: the component asks nothing for the sink",
+            case.link
+        );
+    }
+}
+
 /// The fetch answers each whole shape of the site's own stores with its
 /// route's request, asked by nothing: the link's words fill the
 /// template and nothing else, the project words of a repository link
@@ -306,33 +338,7 @@ fn the_fetch_answers_the_request_of_the_named_file() {
             args: &[("uid", "12345"), ("file", "x.png")],
         },
     ];
-    for case in cases {
-        let got = Blueprints::default()
-            .fetch(case.link.to_string(), "1048576".to_string())
-            .unwrap_or_else(|outcome| panic!("{}: {outcome:?}", case.link));
-        assert_eq!(got.origin, case.origin, "{}", case.link);
-        assert_eq!(got.method, case.method, "{}", case.link);
-        assert_eq!(got.path, case.path, "{}", case.link);
-        assert_eq!(
-            got.args,
-            case.args
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect::<Vec<_>>(),
-            "{}: the caller's words of the route alone",
-            case.link
-        );
-        assert!(
-            got.headers.is_empty(),
-            "{}: no token on the road, the credential is the gate's",
-            case.link
-        );
-        assert!(
-            <Site as wit_site::Guest>::meter().is_empty(),
-            "{}: the component asks nothing for the sink",
-            case.link
-        );
-    }
+    each_is_fetched_as_it_stands(&cases);
 }
 
 /// While the host has named no project the fetch answers unwired,
@@ -531,33 +537,7 @@ fn the_stores_files_are_fetched_by_their_real_names() {
             args: &[("uid", "12345"), ("file", "photo.png")],
         },
     ];
-    for case in cases {
-        let got = Blueprints::default()
-            .fetch(case.link.to_string(), "1048576".to_string())
-            .unwrap_or_else(|outcome| panic!("{}: {outcome:?}", case.link));
-        assert_eq!(got.origin, case.origin, "{}", case.link);
-        assert_eq!(got.method, case.method, "{}", case.link);
-        assert_eq!(got.path, case.path, "{}", case.link);
-        assert_eq!(
-            got.args,
-            case.args
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect::<Vec<_>>(),
-            "{}: the caller's words of the route alone",
-            case.link
-        );
-        assert!(
-            got.headers.is_empty(),
-            "{}: no token on the road, the credential is the gate's",
-            case.link
-        );
-        assert!(
-            <Site as wit_site::Guest>::meter().is_empty(),
-            "{}: the component asks nothing for the sink",
-            case.link
-        );
-    }
+    each_is_fetched_as_it_stands(&cases);
 }
 
 /// A project whose name begins with a dot or ends in `.lock` has its
