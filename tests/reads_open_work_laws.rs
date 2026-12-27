@@ -10,39 +10,25 @@
 //! assertions compare each field by hand, and a mark, a happening and a
 //! merge state are read back as plain words.
 
-use std::fs;
+mod graphql_answers;
 
 use github_adapter::bindings::exports::tehas::adapter::site::Mark;
 use github_adapter::bindings::tehas::adapter::outcome::{
-    Act, Happened, Mergeable, NotMergeable, RefBlueprintNo,
+    Happened, Mergeable, NotMergeable, RefBlueprintNo,
 };
-use github_adapter::reads_open_work;
+use github_adapter::reads_open_work::{self, Events};
 use github_adapter::ticket_closers::is_note;
+use graphql_answers::{act_word, recorded, work_items, UNREADABLE};
 use serde_json::{json, Value};
 use tehas_ports::Unread;
 
-/// The bytes of a recording: the whole file, or, when it carries a
-/// whole http answer (status line, headers, blank line), the bytes
-/// after the blank line.
-fn recorded(path: &str) -> Vec<u8> {
-    let bytes = fs::read(format!(
-        "{}/tests/recorded/{path}",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap_or_else(|e| panic!("the recording {path} is not there: {e}"));
-    if !bytes.starts_with(b"HTTP/") {
-        return bytes;
-    }
-    let text = String::from_utf8(bytes).expect("a recording is utf-8");
-    let body = text
-        .find("\r\n\r\n")
-        .map(|i| i + 4)
-        .or_else(|| text.find("\n\n").map(|i| i + 2));
-    body.map_or_else(
-        || text.clone().into_bytes(),
-        |i| text.as_bytes()[i..].to_vec(),
-    )
-}
+/// What each of the richer documents asks beside the plain queue page: the
+/// events, the closing changes, and both.
+const ASKS: [(&str, Events, bool); 3] = [
+    ("events", Events::Every, false),
+    ("changes", Events::NotAsked, true),
+    ("both", Events::Every, true),
+];
 
 /// The port's word for a mark, spelled as the port's table holds it.
 fn mark_word(mark: &Mark) -> String {
@@ -53,19 +39,6 @@ fn mark_word(mark: &Mark) -> String {
         Mark::Epic => "epic".to_string(),
         Mark::Project(n) => format!("project:{n}"),
         Mark::Unknown => "unknown".to_string(),
-    }
-}
-
-/// The port's word for an act, spelled as the port's table holds it.
-fn act_word(act: &Act) -> &'static str {
-    match act {
-        Act::Approve => "Approve",
-        Act::Plan => "Plan",
-        Act::Refine => "Refine",
-        Act::Finish => "Finish",
-        Act::Block => "Block",
-        Act::Pause => "Pause",
-        Act::Unknown => "Unknown",
     }
 }
 
@@ -95,31 +68,13 @@ fn merge_word(merge: &Mergeable) -> &'static str {
     }
 }
 
-/// The answers that are no answer at all: no JSON, a non-empty errors
-/// list, a null data, and a data the answer does not carry.
-const UNREADABLE: [&[u8]; 4] = [
-    b"this is no json at all",
-    br#"{"errors":[{"type":"OOPS","message":"no"}]}"#,
-    br#"{"data":null}"#,
-    br#"{}"#,
-];
-
 /// Every reader of the queue page refuses every unreadable answer.
 #[test]
 fn reads_open_work_every_reader_refuses_an_answer_that_is_no_answer() {
     for body in UNREADABLE {
-        assert!(
-            reads_open_work::open_work_events(body).is_err(),
-            "open_work_events"
-        );
-        assert!(
-            reads_open_work::open_work_changes(body).is_err(),
-            "open_work_changes"
-        );
-        assert!(
-            reads_open_work::open_work_events_changes(body).is_err(),
-            "open_work_events_changes"
-        );
+        for (what, events, changes) in ASKS {
+            assert!(work_items(body, events, changes).is_err(), "{what}");
+        }
     }
 }
 
@@ -307,7 +262,7 @@ fn reads_open_work_an_edit_by_an_account_that_is_gone_is_the_ghosts() {
     let closers = json!({"totalCount": 1, "nodes": [change]});
     let mut node = work_node(7, &nothing(), &no_events(), &closers);
     node["lastEditedAt"] = node["createdAt"].clone();
-    let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
+    let got = work_items(&one_item(&node), Events::NotAsked, true).expect("the page");
     let item = got[0].1.as_ref().expect("the item");
     let (blueprint, change) = (&item.blueprints[0], &item.changes.items[0]);
     for (editor, edited, created) in [
@@ -367,8 +322,8 @@ fn reads_open_work_the_events_page_reads_the_item_with_its_history() {
         &nothing(),
     );
     let plain = work_node(3, &nothing(), &no_events(), &nothing());
-    let got = reads_open_work::open_work_events(&work_body(&[marked, plain], 2, false))
-        .expect("the page");
+    let got =
+        work_items(&work_body(&[marked, plain], 2, false), Events::Every, false).expect("the page");
     let numbers: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(numbers, ["7", "3"]);
     let seven = got[0].1.as_ref().expect("the marked issue reads whole");
@@ -431,7 +386,7 @@ fn reads_open_work_the_changes_page_reads_the_closing_changes_of_an_item() {
             4,
         ),
     );
-    let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
+    let got = work_items(&one_item(&node), Events::NotAsked, true).expect("the page");
     let item = got[0].1.as_ref().expect("the item reads whole");
     assert!(
         item.ticket.history.items.is_empty() && item.ticket.history.more,
@@ -472,9 +427,11 @@ fn reads_open_work_the_changes_page_reads_the_closing_changes_of_an_item() {
 /// has those ten and the note that there are more, for its reader to settle.
 #[test]
 fn reads_open_work_the_recording_holds_the_page_with_both() {
-    let got = reads_open_work::open_work_events_changes(&recorded(
-        "counted/work/closing-many/work-first.json",
-    ))
+    let got = work_items(
+        &recorded("counted/work/closing-many/work-first.json"),
+        Events::Every,
+        true,
+    )
     .expect("the page");
     let numbers: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(numbers, ["3", "7"]);
@@ -493,9 +450,9 @@ fn reads_open_work_the_recording_holds_the_page_with_both() {
     assert_eq!((notes.len(), changes.len()), (1, 10));
 }
 
-/// An answer with a non-empty errors list is no answer at all: the
-/// recordings that carry their data beside the error fail the whole page
-/// for every reader, as every graphql reader here refuses them.
+/// An answer with an error that lies under no issue of the page is no answer
+/// at all: the recordings that carry their data beside such an error fail the
+/// whole page, whatever was asked beside it.
 #[test]
 fn reads_open_work_an_answer_with_errors_fails_the_whole_page() {
     for file in [
@@ -503,18 +460,13 @@ fn reads_open_work_an_answer_with_errors_fails_the_whole_page() {
         "counted/work/error-elsewhere/work-first.partial.json",
     ] {
         let body = recorded(file);
-        assert!(
-            reads_open_work::open_work_events(&body).is_err(),
-            "open_work_events of {file}"
-        );
-        assert!(
-            reads_open_work::open_work_changes(&body).is_err(),
-            "open_work_changes of {file}"
-        );
-        assert!(
-            reads_open_work::open_work_events_changes(&body).is_err(),
-            "open_work_events_changes of {file}"
-        );
+        for (what, events, changes) in ASKS {
+            assert_eq!(
+                work_items(&body, events, changes).err(),
+                Some(Unread::Malformed),
+                "{what} of {file}"
+            );
+        }
     }
 }
 
@@ -523,40 +475,33 @@ fn reads_open_work_an_answer_with_errors_fails_the_whole_page() {
 #[test]
 fn reads_open_work_the_empty_page_reads_as_no_items() {
     let body = work_body(&[], 0, false);
-    assert!(reads_open_work::open_work_events(&body)
-        .expect("the page")
-        .is_empty());
-    assert!(reads_open_work::open_work_changes(&body)
-        .expect("the page")
-        .is_empty());
-    assert!(reads_open_work::open_work_events_changes(&body)
-        .expect("the page")
-        .is_empty());
+    for (what, events, changes) in ASKS {
+        let got = work_items(&body, events, changes).expect("the page");
+        assert!(got.is_empty(), "{what}");
+    }
 }
 
-/// The page refusals, composed from the document's shape: a page info
-/// saying more follows, a count that is not its nodes, a null node and
-/// a number given twice, none of which leaves the read a whole page.
+/// The page refusals, composed from the document's shape: a null node and
+/// a number given twice, none of which leaves the read a page. A page that
+/// says more follows, and one whose count is not its nodes, gives its walk
+/// both words, and the walk holds the pages to the count.
 #[test]
 fn reads_open_work_an_answer_that_is_no_page_fails_the_read() {
     let node = work_node(7, &nothing(), &no_events(), &nothing());
-    assert!(reads_open_work::open_work_events_changes(&work_body(
-        std::slice::from_ref(&node),
-        1,
+    for (total, more) in [(1, true), (2, false)] {
+        let body = work_body(std::slice::from_ref(&node), total, more);
+        let page = reads_open_work::work_page(&body, Events::Every, true, &[], false)
+            .expect("a page of the walk");
+        assert_eq!((page.total, page.more), (total, more));
+        assert_eq!(page.items.len(), 1);
+    }
+    assert!(work_items(br#"{"data":{"repository":{"databaseId":7001,"issues":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#, Events::Every, true).is_err());
+    assert!(work_items(
+        &work_body(&[node.clone(), node], 2, false),
+        Events::Every,
         true
-    ))
+    )
     .is_err());
-    assert!(reads_open_work::open_work_events_changes(&work_body(
-        std::slice::from_ref(&node),
-        2,
-        false
-    ))
-    .is_err());
-    assert!(reads_open_work::open_work_events_changes(br#"{"data":{"repository":{"databaseId":7001,"issues":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#).is_err());
-    assert!(
-        reads_open_work::open_work_events_changes(&work_body(&[node.clone(), node], 2, false))
-            .is_err()
-    );
 }
 
 /// The marks the events must vouch for: from the recording, the issue
@@ -567,9 +512,11 @@ fn reads_open_work_an_answer_that_is_no_page_fails_the_read() {
 /// second the removal is the newer, and the item does not read.
 #[test]
 fn reads_open_work_the_events_must_vouch_for_the_marks_the_item_carries() {
-    let got = reads_open_work::open_work_events_changes(&recorded(
-        "counted/work/marks-disagree/work-first.json",
-    ))
+    let got = work_items(
+        &recorded("counted/work/marks-disagree/work-first.json"),
+        Events::Every,
+        true,
+    )
     .expect("the page");
     assert_eq!(got[0].0, "3");
     assert!(got[0].1.is_ok(), "the vouched issue reads whole");
@@ -595,7 +542,7 @@ fn reads_open_work_the_events_must_vouch_for_the_marks_the_item_carries() {
         ),
         &nothing(),
     );
-    let got = reads_open_work::open_work_events(&one_item(&applied)).expect("the page");
+    let got = work_items(&one_item(&applied), Events::Every, false).expect("the page");
     let item = got[0]
         .1
         .as_ref()
@@ -629,7 +576,7 @@ fn reads_open_work_the_events_must_vouch_for_the_marks_the_item_carries() {
         ),
         &nothing(),
     );
-    let got = reads_open_work::open_work_events(&one_item(&removed)).expect("the page");
+    let got = work_items(&one_item(&removed), Events::Every, false).expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
         Some(&Unread::Inconsistent),
@@ -652,7 +599,7 @@ fn reads_open_work_a_history_the_page_cannot_vouch_reads_its_word() {
         &events_conn(vec![good.clone()], 1, true, Some("START")),
         &nothing(),
     );
-    let got = reads_open_work::open_work_events(&one_item(&more)).expect("the page");
+    let got = work_items(&one_item(&more), Events::Every, false).expect("the page");
     assert_eq!(got[0].1.as_ref().err(), Some(&Unread::Cut));
     let no_cursor = work_node(
         9,
@@ -660,7 +607,7 @@ fn reads_open_work_a_history_the_page_cannot_vouch_reads_its_word() {
         &events_conn(vec![good.clone()], 1, true, None),
         &nothing(),
     );
-    let got = reads_open_work::open_work_events(&one_item(&no_cursor)).expect("the page");
+    let got = work_items(&one_item(&no_cursor), Events::Every, false).expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
         Some(&Unread::Malformed),
@@ -672,7 +619,7 @@ fn reads_open_work_a_history_the_page_cannot_vouch_reads_its_word() {
         &events_conn(vec![good.clone()], 2, false, None),
         &nothing(),
     );
-    let got = reads_open_work::open_work_events(&one_item(&count_off)).expect("the page");
+    let got = work_items(&one_item(&count_off), Events::Every, false).expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
         Some(&Unread::Inconsistent),
@@ -684,7 +631,7 @@ fn reads_open_work_a_history_the_page_cannot_vouch_reads_its_word() {
         &events_conn(vec![good, Value::Null], 2, false, None),
         &nothing(),
     );
-    let got = reads_open_work::open_work_events(&one_item(&null)).expect("the page");
+    let got = work_items(&one_item(&null), Events::Every, false).expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
         Some(&Unread::Inconsistent),
@@ -701,7 +648,7 @@ fn reads_open_work_a_history_the_page_cannot_vouch_reads_its_word() {
         ),
         &nothing(),
     );
-    let got = reads_open_work::open_work_events(&one_item(&foreign)).expect("the page");
+    let got = work_items(&one_item(&foreign), Events::Every, false).expect("the page");
     let item = got[0]
         .1
         .as_ref()
@@ -755,12 +702,12 @@ fn reads_open_work_closers_that_do_not_add_up_read_their_word() {
     ];
     for (nodes, total, word, why) in cases {
         let node = work_node(7, &nothing(), &no_events(), &closers_conn(nodes, total));
-        let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
+        let got = work_items(&one_item(&node), Events::NotAsked, true).expect("the page");
         assert_eq!(got[0].1.as_ref().err(), Some(&word), "{why}");
     }
     let many: Vec<Value> = (11..=21).map(|n| closer(n, "OPEN", 7001, 7)).collect();
     let node = work_node(7, &nothing(), &no_events(), &closers_conn(many, 11));
-    let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
+    let got = work_items(&one_item(&node), Events::NotAsked, true).expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
         Some(&Unread::Malformed),
@@ -786,17 +733,22 @@ fn reads_open_work_each_reader_reads_its_document_and_no_other() {
         ),
         &closers_conn(vec![closer(21, "OPEN", 7001, 9)], 1),
     );
-    let got = reads_open_work::open_work_events(&one_item(&without(marked.clone(), "events")))
-        .expect("the page");
+    let got = work_items(
+        &one_item(&without(marked.clone(), "events")),
+        Events::Every,
+        false,
+    )
+    .expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
         Some(&Unread::Malformed),
         "the events document must answer its events"
     );
-    let got = reads_open_work::open_work_changes(&one_item(&without(
-        marked.clone(),
-        "closedByPullRequestsReferences",
-    )))
+    let got = work_items(
+        &one_item(&without(marked.clone(), "closedByPullRequestsReferences")),
+        Events::NotAsked,
+        true,
+    )
     .expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
@@ -805,11 +757,11 @@ fn reads_open_work_each_reader_reads_its_document_and_no_other() {
     );
     // The changes reader leaves the events unread; the events reader
     // leaves the closers unread; neither refuses what it was not asked.
-    let got = reads_open_work::open_work_changes(&one_item(&marked)).expect("the page");
+    let got = work_items(&one_item(&marked), Events::NotAsked, true).expect("the page");
     let item = got[0].1.as_ref().expect("the item reads whole");
     assert!(item.ticket.history.items.is_empty() && item.ticket.history.more);
     assert_eq!(item.changes.items.len(), 1);
-    let got = reads_open_work::open_work_events(&one_item(&marked)).expect("the page");
+    let got = work_items(&one_item(&marked), Events::Every, false).expect("the page");
     let item = got[0].1.as_ref().expect("the item reads whole");
     assert_eq!(item.ticket.history.items.len(), 1);
     assert!(item.changes.items.is_empty() && item.changes.more);
@@ -820,9 +772,11 @@ fn reads_open_work_each_reader_reads_its_document_and_no_other() {
 /// is the item's own word, not the page's; the other item reads whole.
 #[test]
 fn reads_open_work_a_closer_past_what_one_question_asks_fails_its_item() {
-    let got = reads_open_work::open_work_events_changes(&recorded(
-        "counted/work/closing-big/work-first.json",
-    ))
+    let got = work_items(
+        &recorded("counted/work/closing-big/work-first.json"),
+        Events::Every,
+        true,
+    )
     .expect("the page");
     assert!(got[0].1.is_ok(), "the issue with no closer reads whole");
     assert_eq!(
@@ -850,21 +804,14 @@ fn reads_open_work_a_page_that_names_no_project_is_malformed() {
         "the recording names the project by its id"
     );
     let no_id = serde_json::to_vec(&answer).expect("the answer is json");
-    for (what, read) in [
-        (
-            "events",
-            reads_open_work::open_work_events as fn(&[u8]) -> _,
-        ),
-        ("changes", reads_open_work::open_work_changes),
-        ("both", reads_open_work::open_work_events_changes),
-    ] {
+    for (what, events, changes) in ASKS {
         assert_eq!(
-            read(&no_id).err(),
+            work_items(&no_id, events, changes).err(),
             Some(Unread::Malformed),
             "the queue with {what} of no project"
         );
         assert!(
-            read(&body).is_ok(),
+            work_items(&body, events, changes).is_ok(),
             "the queue with {what} reads with its id"
         );
     }
@@ -891,7 +838,7 @@ fn reads_open_work_the_walked_page_gives_its_mark_and_its_items_each_alone() {
     );
     let page = reads_open_work::work_page(
         &work_body(&[plain, busy], 2, true),
-        reads_open_work::Events::Every,
+        Events::Every,
         false,
         &[],
         false,
@@ -942,9 +889,8 @@ fn reads_open_work_a_carried_mark_named_in_marks_not_read_keeps_the_item_whole()
         &nothing(),
     );
     let body = work_body(&[node], 1, false);
-    let alone =
-        reads_open_work::work_page(&body, reads_open_work::Events::Every, false, &[], false)
-            .expect("the page reads");
+    let alone = reads_open_work::work_page(&body, Events::Every, false, &[], false)
+        .expect("the page reads");
     assert!(
         matches!(
             alone.items[0].answer,
@@ -957,14 +903,9 @@ fn reads_open_work_a_carried_mark_named_in_marks_not_read_keeps_the_item_whole()
         alone.items[0].apart.is_some(),
         "the unvouched marks stand outside the page: the ticket is busy"
     );
-    let stood_aside = reads_open_work::work_page(
-        &body,
-        reads_open_work::Events::Every,
-        false,
-        &[label.to_string()],
-        false,
-    )
-    .expect("the page reads");
+    let stood_aside =
+        reads_open_work::work_page(&body, Events::Every, false, &[label.to_string()], false)
+            .expect("the page reads");
     assert!(
         matches!(
             stood_aside.items[0].answer,

@@ -247,7 +247,7 @@ impl wit_site::GuestTickets for Tickets {
                 crate::reads_rest::issue::ISSUES_GET,
                 notes_count_call(number),
             )
-            .map_err(|why| windowed_visible_or(&mut host, why))
+            .map_err(|why| crate::reads_rest::issue::visible_or(&mut host, why))
             .map_err(|outcome| self.recorded("tickets", outcome))?;
         let issue = crate::reads_rest::issue::read_issue(number, &answer.body)
             .map_err(|outcome| self.recorded("tickets", outcome))?;
@@ -296,7 +296,9 @@ impl wit_site::GuestTickets for Tickets {
                 wit_site::TookTicketEvent { items, more }
             }
         };
-        Ok(windowed_ticket(&issue, beside, &depth, history))
+        Ok(crate::reads_rest::issue::ticket_of(
+            &issue, beside, &depth, history,
+        ))
     }
 
     /// A served persisted read: the body names `Items` and gives no
@@ -1114,106 +1116,6 @@ const BIGID_DIGITS: usize = 20;
 /// The most pages of the by-number comment edits document one read
 /// turns, the cap the comment pages keep.
 const EDITS_PAGES: usize = 100;
-
-/// The outcome of the windowed ticket's digest read that failed, judged
-/// for absence as the standing read judges it
-/// (`reads_rest::issue::visible_or`, the factory's `visible_or`): the
-/// 404 of a credential that cannot see the repository is no answer that
-/// the ticket is gone, and one read of the repository tells them apart.
-fn windowed_visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
-    if why != Outcome::NotFound {
-        return why;
-    }
-    match host.ask(crate::reads_rest::issue::REPOS_GET, no_words()) {
-        Ok(_) => Outcome::NotFound,
-        Err(Outcome::NotFound) => Outcome::Forbidden,
-        Err(other) => other,
-    }
-}
-
-/// The ticket of an issue read, what stands beside it and its history
-/// window, assembled as the standing read assembles it
-/// (`reads_rest::issue::ticket_of`), the history of the window answered
-/// in place of the empty one: at depth cut the text keeps the factory's
-/// bound, the rest of the parts come from the same two answers.
-fn windowed_ticket(
-    issue: &crate::reads_rest::issue::Issue,
-    beside: crate::reads_graphql::Beside,
-    depth: &wit_site::Depth,
-    history: wit_site::TookTicketEvent,
-) -> wit_site::Ticket {
-    let state = match issue.open {
-        true => world::TicketState::Open,
-        false => world::TicketState::Closed(match issue.reason.as_deref() {
-            Some("not_planned" | "duplicate") => world::CloseReason::NotPlanned,
-            _ => world::CloseReason::Done,
-        }),
-    };
-    let mut marks = Vec::new();
-    let mut labels = Vec::new();
-    let mut marks_held = Vec::new();
-    for (name, id) in &issue.labels {
-        labels.push(name.clone());
-        if let Some(mark) = crate::reads_graphql::mark_of(name) {
-            if let Some(id) = id {
-                marks_held.push(wit_site::MarkHeld {
-                    mark: mark.clone(),
-                    id: id.clone(),
-                    // The making time is the site's to keep; the read
-                    // does not ask for it and never holds one.
-                    created: None,
-                });
-            }
-            marks.push(mark);
-        }
-    }
-    let digest = wit_site::TicketDigest {
-        key: wit_site::TicketKey::Number(issue.number.to_string()),
-        title: issue.title.clone(),
-        state,
-        kind: issue.kind.as_deref().map(crate::reads_graphql::kind_of),
-        priority: world::Priority::Normal,
-        marks,
-        labels,
-        marks_held,
-        target: issue.milestone.clone(),
-        author: issue.author.clone(),
-        author_relation: issue.relation,
-        parent: beside.parent,
-        stable_id: None,
-        url: Some(issue.link.clone()),
-        parent_stable_id: None,
-        created: issue.created,
-        updated: issue.updated,
-        revision: crate::reads_graphql::revision_of(&issue.title, &issue.raw),
-        link: issue.link.clone(),
-    };
-    let (text, markers) = crate::reads_rest::read_markers_of(&issue.raw, Some(issue.number));
-    let text = match depth {
-        wit_site::Depth::Cut(_) => text.chars().take(CUT_WINDOW_TEXT).collect(),
-        _ => text,
-    };
-    wit_site::Ticket {
-        digest,
-        text,
-        raw: Some(issue.raw.clone()),
-        closed: issue.closed,
-        closer: match issue.open {
-            true => None,
-            false => beside.closer,
-        },
-        parts: beside.parts,
-        blockers: beside.blockers,
-        assignees: issue.assignees.clone(),
-        markers,
-        mentioned_by: beside.mentioned_by,
-        history,
-    }
-}
-
-/// How much of a text depth cut keeps, in characters: the same bound as
-/// the standing read's `CUT_TEXT`.
-const CUT_WINDOW_TEXT: usize = 200;
 
 /// The words of the count read beside the notes walk: the issue's rest
 /// read, its own number and no query, the count of comments coming from

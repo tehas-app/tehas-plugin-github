@@ -43,6 +43,7 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_rest::issue::Ask;
 use crate::routes::{self, Call};
+use crate::status::unread;
 
 /// A page of the commit's check runs (`filter=all`, and `check_name`
 /// where the read asks one name).
@@ -126,11 +127,6 @@ enum Fold {
         suite: u64,
         name: String,
     },
-}
-
-/// An unread answer as the ports' outcome.
-fn unread(word: Unread) -> Outcome {
-    Outcome::Unread(word)
 }
 
 /// The commit a read asks by, checked before any request by the table's

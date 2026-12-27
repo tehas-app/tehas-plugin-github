@@ -31,10 +31,11 @@
 //! never copied into a body or a path.
 
 use serde_json::Value;
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::routes::{self, Call};
+use crate::status::invalid;
 use crate::table;
 use crate::transport::Transport;
 use crate::writes_rest::{unsent, Did, Field, Settled, Settler, Write, Writer};
@@ -147,10 +148,6 @@ fn ticket_number(key: &wit_site::TicketKey) -> Did<String> {
 /// before any request: the label a removal or a put back names.
 fn path_value(ty: &str, value: &str) -> Did<()> {
     routes::check_value(ty, value).map_err(|_| invalid())
-}
-
-fn invalid() -> Outcome {
-    Outcome::Refused(Refusal::Invalid)
 }
 
 /// A call of one number, `number`, and maybe one name.

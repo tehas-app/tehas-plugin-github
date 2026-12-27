@@ -137,9 +137,11 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::{self, foreign_text};
 use crate::routes::{self, plain_call, Call};
-use crate::status;
+use crate::status::{self, invalid, malformed};
 use crate::transport::Transport;
-use crate::writes_rest::{self, unsent, Did, Field, Piece, Settled, Settler, Write, Writer};
+use crate::writes_rest::{
+    self, arguments, bound, unsent, Did, Field, Piece, Settled, Settler, Write, Writer,
+};
 
 /// The read of the repository, before an open.
 const REPOSITORY: &str = "repos.get";
@@ -1624,18 +1626,6 @@ fn number_of(no: &str) -> Did<String> {
     canonical(no).map(str::to_string).ok_or_else(invalid)
 }
 
-/// The arguments of a read of the change `number`.
-fn arguments(number: &str) -> Vec<(String, String)> {
-    vec![("number".to_string(), number.to_string())]
-}
-
-/// The arguments of a comment on the change `number`: the shared issue
-/// writes bind their issue as the intent's `no` (src/routes.json,
-/// tehas-app/tehas-factory#4684), which the host fills and holds to the call's own.
-fn bound(number: &str) -> Vec<(String, String)> {
-    vec![("no".to_string(), number.to_string())]
-}
-
 /// The bytes the pieces of one text field join to.
 fn joined(pieces: &[Piece]) -> String {
     pieces
@@ -1666,14 +1656,6 @@ fn carried(field: &Field, given: &[String]) -> bool {
         Field::Word(_) | Field::Words(_) | Field::Flag(_) | Field::Null => true,
         Field::Login(_) | Field::Figure(_) => false,
     }
-}
-
-fn invalid() -> Outcome {
-    Outcome::Refused(Refusal::Invalid)
-}
-
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
 }
 
 #[cfg(test)]

@@ -397,6 +397,24 @@ fn a_walked_page_that_disagrees_with_the_count_is_inconsistent() {
     assert_eq!(host.asked_count(), 2, "the disagreement stops the walk");
 }
 
+/// A list that ends short of the count every page stands by is the
+/// inconsistent word, never the short list.
+#[test]
+fn a_walked_list_that_ends_short_of_its_count_is_inconsistent() {
+    let mut host = Fake::default();
+    for (number, mark) in [(21, Some(MARK)), (22, None)] {
+        let nodes = vec![node(number, "OPEN", &at(1), &at(2), &[])];
+        host = host.with(ISSUE_LIST, list_page(Some(3), mark.is_some(), mark, nodes));
+    }
+    let outcome = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    );
+    assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
+    assert_eq!(host.asked_count(), 2, "both pages are read");
+}
+
 /// A number answered twice is the inconsistent word, and no further
 /// page is asked past it.
 #[test]
@@ -1703,6 +1721,26 @@ fn a_closed_page_that_disagrees_with_the_count_is_inconsistent() {
         50,
     );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
+}
+
+/// A closed list that ends short of the count every page stands by is
+/// the inconsistent word, as on the narrowed list.
+#[test]
+fn a_closed_list_that_ends_short_of_its_count_is_inconsistent() {
+    let mut host = Fake::default();
+    for (number, mark) in [(21, Some(MARK)), (22, None)] {
+        let nodes = vec![closed_node(number, &at(1), &at(10), &at(10), &[])];
+        let page = closed_page(Some(3), mark.is_some(), mark, nodes);
+        host = host.with(CLOSED_SINCE, page);
+    }
+    let outcome = reads_lists::closed_since(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        SINCE,
+        50,
+    );
+    assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
+    assert_eq!(host.asked_count(), 2, "both pages are read");
 }
 
 /// A page mark that breaks the rule for the word stops the closed

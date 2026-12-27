@@ -1701,8 +1701,9 @@ fn replay_tags() -> Keys {
         serde_json::json!({}),
         || CodeHost::default().tags(50),
     );
-    let want = crate::reads_graphql::tags(&recording("rec-widget/releases/g-Tags.json"))
-        .expect("the recorded tags read");
+    let want = crate::reads_graphql::tags_page(&recording("rec-widget/releases/g-Tags.json"))
+        .expect("the recorded tags read")
+        .tags;
     assert_eq!(format!("{:?}", got.expect("the tags")), format!("{want:?}"));
     keys
 }
@@ -1738,11 +1739,15 @@ fn replay_history() -> Keys {
             )
         },
     );
-    let want = crate::reads_graphql::history(&recording("rec-widget/g-IssueEvents-7.json"))
-        .expect("the recorded history reads");
+    let (number, page) =
+        crate::reads_graphql::history_numbered(&recording("rec-widget/g-IssueEvents-7.json"))
+            .expect("the recorded history names its issue");
+    assert_eq!(number, 7);
+    let page = page.expect("the recorded history reads");
+    let want: Vec<wit_site::TicketEvent> = page.events.into_iter().map(|(_, e)| e).collect();
     let got = got.expect("the history");
     assert!(!got.items.is_empty() && !got.more);
-    assert_eq!(format!("{:?}", got.items), format!("{:?}", want.items));
+    assert_eq!(format!("{:?}", got.items), format!("{want:?}"));
     keys
 }
 
@@ -1789,8 +1794,13 @@ fn replay_list() -> Keys {
     let (got, keys) = replayed("acme", "widget", serde_json::json!({}), || {
         Tickets::default().list(any_filter(), 50)
     });
-    let want = crate::reads_graphql::list(&recording("rec-widget/g-IssueList-all.json"))
-        .expect("the recorded list reads");
+    let want: Vec<wit_site::TicketDigest> =
+        crate::reads_graphql::issue_page(&recording("rec-widget/g-IssueList-all.json"))
+            .expect("the recorded list reads")
+            .nodes
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .expect("each recorded ticket reads");
     assert_eq!(format!("{:?}", got.expect("the list")), format!("{want:?}"));
     keys
 }

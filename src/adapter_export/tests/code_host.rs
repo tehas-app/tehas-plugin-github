@@ -1,4 +1,5 @@
 use super::super::wit_site::GuestCodeHost;
+use super::board::{question_of, words};
 use super::*;
 
 /// The branch checks document requires a check name: with none, every
@@ -1135,8 +1136,10 @@ fn the_tags_walk_turns_the_pages_under_the_cursor_the_page_gives() {
 /// The walk's refusals and cuts, each by the one walker's rules: a
 /// cursor that repeats is `Unread(Inconsistent)`, a count that moves
 /// between pages asks the whole read once more and the second move
-/// stands, a list the caller will not take cuts at the bound, and a
-/// list still saying more at the walk's own page cap is the cut.
+/// stands, a list that ends short of its count is asked once more too
+/// and is `Unread(Inconsistent)` when it ends short again, a list the
+/// caller will not take cuts at the bound, and a list still saying more
+/// at the walk's own page cap is the cut.
 #[test]
 fn the_tags_walk_refuses_a_repeat_a_drift_and_cuts_at_the_bound_and_cap() {
     let (got, asked) = through(
@@ -1166,6 +1169,23 @@ fn the_tags_walk_refuses_a_repeat_a_drift_and_cuts_at_the_bound_and_cap() {
         asked.len(),
         4,
         "two attempts of two pages, the walk asks no more"
+    );
+    let short = || {
+        [
+            answered(200, &[], &tags_answer(151, "a", 100, true, Some("c1"))),
+            answered(200, &[], &tags_answer(151, "b", 50, false, None)),
+        ]
+    };
+    let (got, asked) = through(
+        short().into_iter().chain(short()).collect::<Vec<_>>(),
+        || CodeHost::default().tags(200),
+    );
+    let outcome = got.expect_err("a hundred and fifty of the hundred and fifty one");
+    assert!(unread_as(&outcome, Unread::Inconsistent), "{outcome:?}");
+    assert_eq!(
+        asked.len(),
+        4,
+        "the short list is asked once more, no third"
     );
     let (got, asked) = through(
         vec![
@@ -1638,45 +1658,6 @@ fn a_changes_answer_without_its_project_id_is_malformed() {
             );
         }
     }
-}
-
-/// The operation a composed question names and the words of its body:
-/// the bytes the adapter hands the `http` import, exactly
-/// `{"operation": <name>, "variables": {<words>}}`.
-fn question_of(request: &Outbound) -> (String, serde_json::Map<String, serde_json::Value>) {
-    assert_eq!(
-        request.path, "/graphql",
-        "the files question and the activity question are graphql posts"
-    );
-    let given: serde_json::Value = serde_json::from_slice(
-        request
-            .body
-            .as_deref()
-            .expect("a composed question has a body"),
-    )
-    .expect("the adapter's body is JSON");
-    assert_eq!(
-        given
-            .as_object()
-            .map(|words| words.keys().map(String::as_str).collect::<Vec<_>>()),
-        Some(vec!["operation", "variables"]),
-        "the adapter's body is not the one the gate takes"
-    );
-    (
-        given["operation"]
-            .as_str()
-            .expect("an operation")
-            .to_string(),
-        given["variables"].as_object().expect("variables").clone(),
-    )
-}
-
-/// The words of a question, as the gate takes them.
-fn words(pairs: &[(&str, &str)]) -> serde_json::Map<String, serde_json::Value> {
-    pairs
-        .iter()
-        .map(|(name, word)| (name.to_string(), serde_json::Value::from(*word)))
-        .collect()
 }
 
 /// The files of a change: the request carries exactly the number it

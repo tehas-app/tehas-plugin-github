@@ -27,6 +27,7 @@ use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_graphql;
 use crate::reads_rest;
 use crate::routes::{self, no_words, Call};
+use crate::status::unread;
 use crate::web_words::Instance;
 
 /// The repository's rest read.
@@ -91,11 +92,6 @@ impl<F: FnMut(&str, Call) -> Result<Answered, Outcome>> Ask for F {
     fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome> {
         self(operation, call)
     }
-}
-
-/// An unread answer as the ports' outcome.
-fn unread(word: Unread) -> Outcome {
-    Outcome::Unread(word)
 }
 
 /// The words of a call that asks one issue by number, and maybe a page
@@ -516,7 +512,7 @@ fn ask_issue<A: Ask>(host: &mut A, number: u64) -> Result<Issue, Outcome> {
 /// where it is absent too, the read was refused, `Forbidden`; a read that
 /// could not be had passes its own failure on. Every other failure is
 /// passed on as it came, with nothing asked.
-fn visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
+pub(crate) fn visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
     if why != Outcome::NotFound {
         return why;
     }
@@ -1369,15 +1365,62 @@ pub fn ticket<A: Ask>(
         return Err(unread(Unread::Inconsistent));
     }
     let beside = beside.map_err(unread)?;
-    Ok(ticket_of(&issue, beside, depth))
+    Ok(ticket_of(
+        &issue,
+        beside,
+        depth,
+        wit_site::TookTicketEvent {
+            items: Vec::new(),
+            more: true,
+        },
+    ))
 }
 
-/// The ticket of an issue read and what stands beside it.
-fn ticket_of(
+/// The ticket of an issue read, what stands beside it and the history its
+/// caller read, or says it did not: empty, with the word for more.
+pub(crate) fn ticket_of(
     issue: &Issue,
     beside: reads_graphql::Beside,
     depth: &wit_site::Depth,
+    history: wit_site::TookTicketEvent,
 ) -> wit_site::Ticket {
+    let digest = digest_of(issue, beside.parent);
+    let (text, markers) = reads_rest::read_markers_of(&issue.raw, Some(issue.number));
+    let text = match depth {
+        wit_site::Depth::Cut(_) => text.chars().take(CUT_TEXT).collect(),
+        _ => text,
+    };
+    wit_site::Ticket {
+        digest,
+        text,
+        raw: Some(issue.raw.clone()),
+        closed: issue.closed,
+        closer: match issue.open {
+            true => None,
+            false => beside.closer,
+        },
+        parts: beside.parts,
+        blockers: beside.blockers,
+        assignees: issue.assignees.clone(),
+        markers,
+        mentioned_by: beside.mentioned_by,
+        history,
+    }
+}
+
+/// The digest of an issue read: what one rest read of the issue vouches.
+/// The state, marks and labels stand as the one answer gave them, and
+/// what stands beside the ticket stands as the read that holds it gives
+/// it: the rest answer names no parent of an issue, and the question
+/// that asks one (`IssueFirstCounted`) stands beside the ticket reads alone.
+/// GitHub has no priority: every ticket is `Normal`; the revision is the
+/// sum of the title and the body as GitHub holds them, markers in, and
+/// `updated` is the time it last changed (the factory's `tickets.rs`
+/// rule, held once for both reads of an issue's answer).
+fn digest_of(
+    issue: &Issue,
+    parent: Option<crate::bindings::tehas::adapter::outcome::RefTicketKey>,
+) -> wit_site::TicketDigest {
     let state = match issue.open {
         true => wit_out::TicketState::Open,
         false => wit_out::TicketState::Closed(match issue.reason.as_deref() {
@@ -1405,50 +1448,6 @@ fn ticket_of(
             marks.push(mark);
         }
     }
-    let digest = digest_of(issue, state, marks, labels, marks_held, beside.parent);
-    let (text, markers) = reads_rest::read_markers_of(&issue.raw, Some(issue.number));
-    let text = match depth {
-        wit_site::Depth::Cut(_) => text.chars().take(CUT_TEXT).collect(),
-        _ => text,
-    };
-    wit_site::Ticket {
-        digest,
-        text,
-        raw: Some(issue.raw.clone()),
-        closed: issue.closed,
-        closer: match issue.open {
-            true => None,
-            false => beside.closer,
-        },
-        parts: beside.parts,
-        blockers: beside.blockers,
-        assignees: issue.assignees.clone(),
-        markers,
-        mentioned_by: beside.mentioned_by,
-        history: wit_site::TookTicketEvent {
-            items: Vec::new(),
-            more: true,
-        },
-    }
-}
-
-/// The digest of an issue read: what one rest read of the issue vouches.
-/// The state, marks and labels stand as the one answer gave them, and
-/// what stands beside the ticket stands as the read that holds it gives
-/// it: the rest answer names no parent of an issue, and the question
-/// that asks one (`IssueFirstCounted`) stands beside the ticket reads alone.
-/// GitHub has no priority: every ticket is `Normal`; the revision is the
-/// sum of the title and the body as GitHub holds them, markers in, and
-/// `updated` is the time it last changed (the factory's `tickets.rs`
-/// rule, held once for both reads of an issue's answer).
-fn digest_of(
-    issue: &Issue,
-    state: wit_out::TicketState,
-    marks: Vec<wit_site::Mark>,
-    labels: Vec<String>,
-    marks_held: Vec<wit_site::MarkHeld>,
-    parent: Option<crate::bindings::tehas::adapter::outcome::RefTicketKey>,
-) -> wit_site::TicketDigest {
     wit_site::TicketDigest {
         key: wit_site::TicketKey::Number(issue.number.to_string()),
         title: issue.title.clone(),
@@ -1505,32 +1504,9 @@ pub fn blueprint_and_digest<A: Ask>(
         more: issue.comments > 0,
     };
     let blueprint = blueprint_of(&issue, edited, editor, comments, &depth);
-    let state = match issue.open {
-        true => wit_out::TicketState::Open,
-        false => wit_out::TicketState::Closed(match issue.reason.as_deref() {
-            Some("not_planned" | "duplicate") => wit_out::CloseReason::NotPlanned,
-            _ => wit_out::CloseReason::Done,
-        }),
-    };
-    let mut marks = Vec::new();
-    let mut labels = Vec::new();
-    let mut marks_held = Vec::new();
-    for (name, id) in &issue.labels {
-        labels.push(name.clone());
-        if let Some(mark) = reads_graphql::mark_of(name) {
-            if let Some(id) = id {
-                marks_held.push(wit_site::MarkHeld {
-                    mark: mark.clone(),
-                    id: id.clone(),
-                    created: None,
-                });
-            }
-            marks.push(mark);
-        }
-    }
     // The parent stands none: the one rest read names none, and the
     // read that would ask it stands beside the ticket reads alone.
-    let digest = digest_of(&issue, state, marks, labels, marks_held, None);
+    let digest = digest_of(&issue, None);
     Ok((blueprint, digest))
 }
 
@@ -2089,7 +2065,7 @@ pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>,
 // The board's work item.
 
 /// The board's work item of one ticket, as the queue page reads each of
-/// its items (`reads_graphql::open_work`) and the ticket read reads the
+/// its items (`reads_open_work::work_page`) and the ticket read reads the
 /// ticket: the issue's rest read, its 404 judged for absence by the one
 /// repository read ([`visible_or`]); the one question (`IssueFirstCounted`) for
 /// what stands beside the ticket, its answer held to the number asked;
@@ -2130,7 +2106,15 @@ pub fn work_item<A: Ask>(
         },
         &depth,
     );
-    let ticket = ticket_of(&issue, beside, &depth);
+    let ticket = ticket_of(
+        &issue,
+        beside,
+        &depth,
+        wit_site::TookTicketEvent {
+            items: Vec::new(),
+            more: true,
+        },
+    );
     Ok(wit_site::WorkItem {
         ticket,
         notes: wit_site::TookComment {

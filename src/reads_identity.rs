@@ -39,6 +39,7 @@ use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_graphql::{folded, Got};
 use crate::reads_rest::issue::Ask;
 use crate::routes::{self, no_words, Call};
+use crate::status::unread;
 
 /// The account read of a numeric id.
 pub const ACCOUNT_BY_ID: &str = "identity.user_by_id";
@@ -73,11 +74,6 @@ pub const ME_PERSON: &str = "identity.me";
 /// bound: a login renamed between the reads is asked once more, and a
 /// read that still has not settled at the bound is no answer.
 const CHECK_MAX: usize = 3;
-
-/// An unread answer as the ports' outcome.
-fn unread(word: Unread) -> Outcome {
-    Outcome::Unread(word)
-}
 
 /// The words of a call that asks by one word of the route's template:
 /// the adapter's word and its value, nothing else; the host fills the

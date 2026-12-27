@@ -122,7 +122,9 @@ fn reads_rest_comments_more_reads_from_the_link_header() {
 #[test]
 fn reads_rest_releases_fixture_recording_decodes() {
     let body = recorded("releases/fixture/releases-1.json");
-    let all = reads_rest::releases(&[], &body).expect("the releases answer decodes");
+    let all = reads_rest::recent_releases(&[], &body)
+        .expect("the releases answer decodes")
+        .items;
     assert_eq!(all.len(), 3);
     let draft = &all[0];
     assert_eq!(draft.id, "459501261");
@@ -176,7 +178,9 @@ fn reads_rest_releases_fixture_recording_decodes() {
 #[test]
 fn reads_rest_releases_many_recording_decodes() {
     let body = recorded("releases/many/releases-1.json");
-    let all = reads_rest::releases(&[], &body).expect("the releases answer decodes");
+    let all = reads_rest::recent_releases(&[], &body)
+        .expect("the releases answer decodes")
+        .items;
     assert_eq!(all.len(), 100);
     assert_eq!(all[0].id, "459506112");
     assert_eq!(all[0].tag, "v0.101.0");
@@ -197,10 +201,10 @@ fn reads_rest_releases_many_recording_decodes() {
 
 /// The anonymous recording of the many page decodes from its raw HTTP
 /// answer, headers and all, and its Link header names the next page of
-/// the same read: one page of a longer list is never the whole list, so
-/// it reads `Unread(Cut)`, and the same body with no next page decodes
-/// whole. The three releases of the fixture's anonymous page decode as
-/// well, the published, the prerelease and the one with files.
+/// the same read: one page of a longer list says that more follows, and
+/// the same body with no next page says that none does. The three releases
+/// of the fixture's anonymous page decode as well, the published, the
+/// prerelease and the one with files.
 #[test]
 fn reads_rest_releases_anonymous_recording_decodes() {
     let (headers, body) =
@@ -211,12 +215,12 @@ fn reads_rest_releases_anonymous_recording_decodes() {
         ),
         "the recording carries a next page"
     );
-    assert_eq!(
-        reads_rest::releases(&headers, &body).map(|all| all.len()),
-        Err(tehas_ports::Unread::Cut),
-        "a page with a next one is no whole list"
-    );
-    let all = reads_rest::releases(&[], &body).expect("the releases answer decodes");
+    let took = reads_rest::recent_releases(&headers, &body).expect("the releases answer decodes");
+    assert!(took.more, "a page with a next one is no whole list");
+    assert_eq!(took.items.len(), 100);
+    let took = reads_rest::recent_releases(&[], &body).expect("the releases answer decodes");
+    assert!(!took.more, "no header names no next page");
+    let all = took.items;
     assert_eq!(all.len(), 100);
     assert_eq!(all[0].id, "459506112");
     assert_eq!(all[0].tag, "v0.101.0");
@@ -227,7 +231,9 @@ fn reads_rest_releases_anonymous_recording_decodes() {
     // in the site's order; none carries a file. The files of a release
     // decode in reads_rest_releases_fixture_recording_decodes.
     let (_, body) = response("anonymous/repos_tehas_app_tehas_rec_releases_releases_per_page_100");
-    let all = reads_rest::releases(&[], &body).expect("the releases answer decodes");
+    let all = reads_rest::recent_releases(&[], &body)
+        .expect("the releases answer decodes")
+        .items;
     assert_eq!(all.len(), 3);
     assert_eq!(all[0].tag, "v1.2.0");
     assert_eq!(all[0].published, Some(1797944416), "2026-12-22T13:00:16Z");
@@ -256,7 +262,9 @@ fn reads_rest_release_notes_lose_our_markers() {
             serde_json::Value::String(body_text.to_owned()),
         );
     let body = format!("[{one}]");
-    let all = reads_rest::releases(&[], body.as_bytes()).expect("the release decodes");
+    let all = reads_rest::recent_releases(&[], body.as_bytes())
+        .expect("the release decodes")
+        .items;
     assert_eq!(all.len(), 1);
     assert_eq!(all[0].notes, "Shipped, see the change.");
 }
@@ -271,9 +279,9 @@ fn reads_rest_malformed_answers_read_none() {
         reads_rest::comments(&[], br#"{"items": []}"#).is_err(),
         "an object where the reader takes an array"
     );
-    assert!(reads_rest::releases(&[], b"{ not json").is_err());
+    assert!(reads_rest::recent_releases(&[], b"{ not json").is_err());
     assert!(
-        reads_rest::releases(&[], br#"{"releases": []}"#).is_err(),
+        reads_rest::recent_releases(&[], br#"{"releases": []}"#).is_err(),
         "an object where the reader takes an array"
     );
     // A comment of a field that does not read fails the page.
@@ -315,16 +323,16 @@ fn reads_rest_malformed_answers_read_none() {
         );
     }
     assert!(
-        reads_rest::releases(
+        reads_rest::recent_releases(
             &[],
-            br#"[{"id": 1, "tag_name": "v1", "draft": true, "prerelease": false, "published_at": "2026-11-26T14:09:53Z", "assets": [], "html_url": "u"}]"#
+            br#"[{"id": 1, "tag_name": "v1", "draft": true, "prerelease": false, "published_at": "2026-11-26T14:09:53Z", "assets": [], "html_url": "https://github.com/acme/widget/releases/tag/v1"}]"#
         ).is_err(),
         "a draft with a published time is no release"
     );
     assert!(
-        reads_rest::releases(
+        reads_rest::recent_releases(
             &[],
-            br#"[{"id": 1, "tag_name": "v1", "draft": false, "prerelease": false, "published_at": null, "assets": [], "html_url": "u"}]"#
+            br#"[{"id": 1, "tag_name": "v1", "draft": false, "prerelease": false, "published_at": null, "assets": [], "html_url": "https://github.com/acme/widget/releases/tag/v1"}]"#
         ).is_err(),
         "a published release with no published time is no release"
     );
@@ -365,7 +373,7 @@ fn comments_without(field: &str) -> Option<wit::TookComment> {
 }
 
 /// The fixture's first release with the named field taken out.
-fn releases_without(field: &str) -> Option<wit::WholeRelease> {
+fn releases_without(field: &str) -> Option<wit::TookRelease> {
     let body = recorded("releases/fixture/releases-1.json");
     let mut items: Vec<serde_json::Value> =
         serde_json::from_slice(&body).expect("the recording is JSON");
@@ -373,7 +381,7 @@ fn releases_without(field: &str) -> Option<wit::WholeRelease> {
         .as_object_mut()
         .expect("a release object")
         .remove(field);
-    reads_rest::releases(
+    reads_rest::recent_releases(
         &[],
         serde_json::to_string(&items)
             .expect("the list writes")
@@ -410,7 +418,7 @@ fn reads_rest_a_link_that_is_no_web_link_reads_none() {
         releases[0]["html_url"] = serde_json::Value::String(link.to_string());
         let body = serde_json::to_vec(&releases).expect("the list writes");
         assert!(
-            reads_rest::releases(&[], &body).is_err(),
+            reads_rest::recent_releases(&[], &body).is_err(),
             "a release's {link:?}"
         );
     }

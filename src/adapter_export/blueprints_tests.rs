@@ -183,7 +183,7 @@ const DELTA_S1: &str = "2026-01-01T01:00:00Z";
 
 /// One page of the deltas' issues question, its next cursor beside it.
 /// The document selects the project's id, so the page carries it.
-fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
+pub(super) fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
     serde_json::json!({"data": {"repository": {"databaseId": 7001, "issues": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
@@ -193,7 +193,7 @@ fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u
 }
 
 /// One issue node of the deltas' issues question, open or closed.
-fn delta_issue_node(
+pub(super) fn delta_issue_node(
     number: u64,
     updated: &str,
     text: &str,
@@ -213,7 +213,12 @@ fn delta_issue_node(
 /// One comment row of the repository's comments list, in the site's
 /// real shape: the list carries the issue link and no pull request
 /// link, whatever item the comment stands on (tehas-factory#5006).
-fn delta_comment_row(id: u64, number: u64, text: &str, updated: &str) -> serde_json::Value {
+pub(super) fn delta_comment_row(
+    id: u64,
+    number: u64,
+    text: &str,
+    updated: &str,
+) -> serde_json::Value {
     serde_json::json!({"id": id,
         "html_url": format!("https://github.com/acme/widget/issues/{number}#issuecomment-{id}"),
         "issue_url": format!("https://api.github.com/repos/acme/widget/issues/{number}"),

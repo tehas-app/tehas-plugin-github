@@ -50,7 +50,7 @@
 //! the writer lets through only into that comment's update.
 
 use serde_json::Value;
-use tehas_ports::{Lost, Outcome, Refusal, Unread};
+use tehas_ports::{Lost, Outcome, Refusal};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
@@ -58,18 +58,11 @@ use crate::markers_edit::{self, foreign_text, number};
 use crate::reads_graphql::revision_of;
 use crate::reads_rest::segment;
 use crate::routes::plain_call;
+use crate::status::{inconsistent, malformed};
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Settled, Write, Writer};
 
 // ------------------------------------------------------ the answers
-
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
-}
-
-fn inconsistent() -> Outcome {
-    Outcome::Unread(Unread::Inconsistent)
-}
 
 /// The web page of the repository an answer's `repository_url` names,
 /// `https://github.com/{owner}/{repo}`; None for anything else.

@@ -1409,7 +1409,8 @@ fn reply(body: Vec<u8>) -> Result<Answer, Error> {
 
 /// A count that moves between pages fails the walk, and the read asks
 /// its pages once more; a count that moves a second time, in that
-/// second walk, is `Unread(Inconsistent)`, recorded once.
+/// second walk, is `Unread(Inconsistent)`, recorded once. So is a list that
+/// ends short of a count that stands.
 #[test]
 fn a_count_that_moves_between_pages_is_asked_once_more_and_a_second_move_fails() {
     let front = || reply(queue_marked(&queue_nodes(1, 25), 30, true, Some("c1")));
@@ -1429,6 +1430,12 @@ fn a_count_that_moves_between_pages_is_asked_once_more_and_a_second_move_fails()
     let rows = Board::take_reports(&handle);
     assert_eq!(rows.len(), 1, "the failed walk is recorded once");
     assert!(unread_as(&rows[0].outcome, Unread::Inconsistent));
+    let short = reply(queue_marked(&queue_nodes(26, 4), 30, false, None));
+    let (got, _) = through(vec![front(), short], || {
+        Board::default().open_work(board_ask(any_filter()), 50)
+    });
+    let got = got.expect_err("twenty nine tickets of the thirty the site counts");
+    assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
 }
 
 /// The first page of an unfiltered ask that says more tickets than the
@@ -2762,7 +2769,7 @@ pub(crate) fn question_of(
 ) -> (String, serde_json::Map<String, serde_json::Value>) {
     assert_eq!(
         request.path, "/graphql",
-        "a board question is a graphql post"
+        "a question goes to graphql as a post"
     );
     let given: serde_json::Value = serde_json::from_slice(
         request
@@ -2789,7 +2796,7 @@ pub(crate) fn question_of(
 
 /// The words of the `number` of one composed question, as a map of the
 /// words the component spoke.
-fn words(pairs: &[(&str, &str)]) -> serde_json::Map<String, serde_json::Value> {
+pub(crate) fn words(pairs: &[(&str, &str)]) -> serde_json::Map<String, serde_json::Value> {
     pairs
         .iter()
         .map(|(name, word)| (name.to_string(), serde_json::Value::from(*word)))

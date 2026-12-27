@@ -126,11 +126,14 @@ fn every_read_reads_the_authors_relation_word_alike() {
             "change digests, {said:?}"
         );
 
-        let tickets = reads_graphql::list(&ticket_digests(said))
+        let page = reads_graphql::issue_page(&ticket_digests(said))
             .unwrap_or_else(|e| panic!("{said:?}: the list reads: {e:?}"));
-        assert_eq!(tickets.len(), 1);
+        assert_eq!(page.nodes.len(), 1);
+        let ticket = page.nodes[0]
+            .as_ref()
+            .unwrap_or_else(|e| panic!("{said:?}: the ticket reads: {e:?}"));
         assert_eq!(
-            word(tickets[0].author_relation.as_ref()),
+            word(ticket.author_relation.as_ref()),
             want,
             "ticket digests, {said:?}"
         );

@@ -1,3 +1,4 @@
+use super::blueprints_tests::{delta_issue_node, delta_issues_page};
 use super::tests::{
     answered, answering, behind, full_text, name_the_project, part, question, refused, sent,
     served_of, through,
@@ -3213,10 +3214,13 @@ fn a_part_has_its_title_and_a_held_mark_its_time() {
     })
     .to_string()
     .into_bytes();
-    let (number, parts) =
-        crate::reads_graphql::parts_numbered(&parts_body).expect("the parts answer reads");
-    assert_eq!(number, 20, "the number the answer gave");
-    let parts = parts.expect("the parts read whole");
+    let page = crate::reads_graphql::parts_page(&parts_body).expect("the parts answer reads");
+    assert_eq!(page.number, 20, "the number the answer gave");
+    let parts: Vec<wit_site::Part> = page
+        .items
+        .into_iter()
+        .map(|(_, part)| part.expect("the part reads"))
+        .collect();
     assert_eq!(parts.len(), 2, "both parts stand");
     let words: Vec<(Option<&str>, Option<&str>)> = parts
         .iter()
@@ -3279,35 +3283,6 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
 /// cursor marks them by.
 const DELTA_S0: &str = "2026-01-01T00:00:00Z";
 const DELTA_S1: &str = "2026-01-01T01:00:00Z";
-
-/// One page of the deltas' issues question, its next cursor beside it.
-/// The document selects the project's id, so the page carries it.
-fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
-    json!({"data": {"repository": {"databaseId": 7001, "issues": {
-        "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
-        "nodes": nodes,
-    }}}})
-    .to_string()
-    .into_bytes()
-}
-
-/// One issue node of the deltas' issues question, open or closed.
-fn delta_issue_node(
-    number: u64,
-    updated: &str,
-    text: &str,
-    closed: Option<&str>,
-) -> serde_json::Value {
-    json!({"number": number, "title": format!("Issue {number}"), "body": text,
-        "state": if closed.is_some() { "CLOSED" } else { "OPEN" },
-        "stateReason": null, "url": format!("https://github.com/acme/widget/issues/{number}"),
-        "createdAt": DELTA_S0, "updatedAt": updated,
-        "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
-        "issueType": null, "milestone": null,
-        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
-        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "nodes": [],
-            "pageInfo": {"hasNextPage": false, "endCursor": null}}})
-}
 
 /// The seconds the cursor marks `at` by, as the site writes it.
 fn delta_epoch(at: &str) -> i64 {

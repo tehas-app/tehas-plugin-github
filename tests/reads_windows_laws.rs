@@ -936,9 +936,10 @@ fn the_whole_window_reads_the_recorded_pages_to_the_end() {
         let alone: usize = pages
             .iter()
             .map(|body| {
-                github_adapter::reads_graphql::history(body)
+                github_adapter::reads_graphql::history_numbered(body)
+                    .and_then(|(_, page)| page)
                     .expect("a recorded page")
-                    .items
+                    .events
                     .len()
             })
             .sum();

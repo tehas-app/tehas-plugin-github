@@ -63,13 +63,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Refusal};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::reads_checks::{run_status, WORKFLOW_RUNS};
 use crate::reads_rest::issue::Ask;
 use crate::reads_rest::{epoch, has_next, web_link};
 use crate::routes::{self, Call};
+use crate::status::{inconsistent, malformed};
 
 /// One run, by its number.
 pub const RUN: &str = "actions.run";
@@ -97,14 +98,6 @@ pub const NAMES_MAX: usize = 20;
 
 /// The site's page of a project.
 const SITE: &str = "https://github.com/";
-
-fn inconsistent() -> Outcome {
-    Outcome::Unread(Unread::Inconsistent)
-}
-
-fn malformed() -> Outcome {
-    Outcome::Unread(Unread::Malformed)
-}
 
 /// What a run's `head_branch` names.
 #[derive(Debug, Clone, PartialEq, Eq)]
