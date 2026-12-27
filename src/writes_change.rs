@@ -136,7 +136,7 @@ use tehas_ports::{Lost, Outcome, Passing, Pool, Refusal, Sent, Unread};
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::{self, foreign_text};
-use crate::routes::{self, Call};
+use crate::routes::{self, plain_call, Call};
 use crate::status;
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Piece, Settled, Settler, Write, Writer};
@@ -1634,16 +1634,6 @@ fn arguments(number: &str) -> Vec<(String, String)> {
 /// tehas-app/tehas-factory#4684), which the host fills and holds to the call's own.
 fn bound(number: &str) -> Vec<(String, String)> {
     vec![("no".to_string(), number.to_string())]
-}
-
-fn plain_call(arguments: Vec<(String, String)>) -> Call {
-    Call {
-        arguments,
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
 }
 
 /// The bytes the pieces of one text field join to.

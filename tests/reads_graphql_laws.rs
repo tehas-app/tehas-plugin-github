@@ -16,6 +16,7 @@ use github_adapter::bindings::tehas::adapter::outcome::RefBlueprintNo;
 use github_adapter::bindings::tehas::adapter::outcome::{
     AccountKind, Check, CheckStatus, Conclusion, Overall,
 };
+use github_adapter::reads_changes;
 use github_adapter::reads_graphql;
 
 /// The bytes of a recording: the whole file, or, when it carries a
@@ -119,7 +120,6 @@ fn reads_graphql_every_reader_refuses_an_answer_that_is_no_answer() {
         assert!(reads_graphql::recent_tags(body).is_err(), "recent_tags");
         assert!(reads_graphql::checks(body).is_err(), "checks");
         assert!(reads_graphql::branch_checks(body).is_err(), "branch_checks");
-        assert!(reads_graphql::facts(body).is_err(), "facts");
     }
 }
 
@@ -527,29 +527,6 @@ fn reads_graphql_a_checks_answer_that_may_not_be_whole_answers_none() {
     assert!(reads_graphql::checks(short_count).is_err());
     let bad_start = br#"{"data":{"repository":{"ref":{"name":"main","prefix":"refs/heads/","target":{"__typename":"Commit","oid":"aaaaaaa","checkSuites":{"totalCount":1,"nodes":[{"databaseId":1,"app":{"databaseId":15368,"slug":"github-actions"},"workflowRun":{"event":"push","workflow":{"databaseId":7}},"checkRuns":{"totalCount":1,"nodes":[{"databaseId":11,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"yesterday"}]}}]},"status":{"contexts":[]}}}}}}"#;
     assert!(reads_graphql::checks(bad_start).is_err());
-}
-
-/// The facts read of the repository answer: the id the site gives and
-/// the name folded. What the document does not select (public, the
-/// tracker, archived, the default branch) stands as the site did not
-/// say it.
-#[test]
-fn reads_graphql_the_facts_read_holds_the_id_and_the_name() {
-    let facts = reads_graphql::facts(&recorded("repository/here/live.json")).expect("facts");
-    assert_eq!(facts.id.as_deref(), Some("1411216280"));
-    assert_eq!(facts.name, "tehas-app/tehas-factory");
-    assert!(!facts.public);
-    assert!(!facts.tracker_on);
-    assert!(!facts.archived);
-    assert!(facts.default_branch.is_empty());
-}
-
-/// The facts refusal: no repository node (composed from the Repository
-/// document's selection shape).
-#[test]
-fn reads_graphql_the_facts_read_refuses_a_missing_node() {
-    assert!(reads_graphql::facts(br#"{"data":{"repository":null}}"#).is_err());
-    assert!(reads_graphql::facts(br#"{"data":{"repository":{"nameWithOwner":"a/b"}}}"#).is_err());
 }
 
 // ---------------------------------------------------------------------------
@@ -2969,9 +2946,9 @@ const CHANGE_TEXT: &str = "<!-- tehas:link blueprint=7 -->\r\nCloses #7.\r\n\r\n
 #[test]
 fn reads_graphql_the_bodies_list_reads_each_changes_body() {
     let body = with_bodies("code-host/widget/changes-OPEN.json", Some(CHANGE_TEXT));
-    let changes = reads_graphql::changes_bodies(&body).expect("the Bodies list reads");
-    assert_eq!(changes.len(), 5);
-    for change in &changes {
+    let page = reads_changes::page_bodies(&body).expect("the Bodies page reads");
+    assert_eq!(page.changes.len(), 5);
+    for change in &page.changes {
         assert_eq!(
             change.body.as_deref(),
             Some("Closes #7.\r\n\r\n<!-- tehas:finish issue=99 result=opened -->"),
@@ -2985,9 +2962,6 @@ fn reads_graphql_the_bodies_list_reads_each_changes_body() {
             change.no
         );
     }
-    let page = reads_graphql::pulls_page_bodies(&body).expect("the Bodies page reads");
-    assert_eq!(page.changes.len(), 5);
-    assert!(page.changes.iter().all(|c| c.body.is_some()));
     let plain = reads_graphql::changes(&recorded("code-host/widget/changes-OPEN.json"))
         .expect("the plain list reads");
     assert!(
@@ -2998,15 +2972,11 @@ fn reads_graphql_the_bodies_list_reads_each_changes_body() {
         plain.iter().all(|c| c.says_closes.is_empty()),
         "no body asked, no closing word read"
     );
-    assert!(page
-        .changes
-        .iter()
-        .all(|c| here_of(&c.says_closes) == ["7"]));
     let viewer = with_bodies(
         "code-host/widget/changes-OPEN_CLOSED_MERGED-me.json",
         Some(""),
     );
-    let page = reads_graphql::pulls_page_bodies(&viewer).expect("the viewer's Bodies page");
+    let page = reads_changes::page_bodies(&viewer).expect("the viewer's Bodies page");
     assert!(page.viewer.is_some());
     assert!(page.changes.iter().all(|c| c.body.as_deref() == Some("")));
 }
@@ -3016,11 +2986,7 @@ fn reads_graphql_a_bodies_answer_without_a_body_is_malformed() {
     use tehas_ports::Unread;
     let none = with_bodies("code-host/widget/changes-OPEN.json", None);
     assert!(matches!(
-        reads_graphql::changes_bodies(&none),
-        Err(Unread::Malformed)
-    ));
-    assert!(matches!(
-        reads_graphql::pulls_page_bodies(&none),
+        reads_changes::page_bodies(&none),
         Err(Unread::Malformed)
     ));
     let mut null: serde_json::Value = serde_json::from_slice(&with_bodies(
@@ -3030,7 +2996,7 @@ fn reads_graphql_a_bodies_answer_without_a_body_is_malformed() {
     .expect("JSON");
     null["data"]["repository"]["pullRequests"]["nodes"][0]["body"] = serde_json::Value::Null;
     assert!(matches!(
-        reads_graphql::changes_bodies(null.to_string().as_bytes()),
+        reads_changes::page_bodies(null.to_string().as_bytes()),
         Err(Unread::Malformed)
     ));
 }

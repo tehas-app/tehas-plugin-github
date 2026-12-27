@@ -311,7 +311,7 @@ fn board_reads(
     mut pulls: Vec<Pull>,
     instead: Instead,
 ) -> (Vec<Said>, Vec<Outbound>, Vec<String>) {
-    name_the_widget();
+    name_the_project();
     pulls.push(pull(4, "OPEN", OWN, &[8]));
     ticket_lines();
     let (said, asked) = answering(read.0, site_of(vec![7, 8], pulls, instead), || {
@@ -573,7 +573,7 @@ fn a_question_for_the_open_changes_past_a_limit_fails_the_read() {
         }
     };
     for (method, _) in &BOARD_READS[..4] {
-        name_the_widget();
+        name_the_project();
         let run = |instead| {
             let mut pulls = forks(30, 7);
             pulls.push(pull(900, "OPEN", OWN, &closing_last(7, 60)));
@@ -822,7 +822,7 @@ fn a_page_and_a_list_that_disagree_cut_the_ticket() {
 #[test]
 fn one_list_serves_every_ticket_of_the_call() {
     for read in [&BOARD_READS[0], &BOARD_READS[2], &BOARD_READS[3]] {
-        name_the_widget();
+        name_the_project();
         let tickets: Vec<u64> = (1..=50).collect();
         // Each change names ten of the tickets.
         let pulls = (0..55).map(|n| {
@@ -922,7 +922,7 @@ fn reads_of(
     pulls: Vec<Pull>,
     instead: Instead,
 ) -> (Vec<Said>, Vec<Outbound>, Vec<String>) {
-    name_the_widget();
+    name_the_project();
     ticket_lines();
     let (said, asked) = answering(read.0, site_of(tickets, pulls, instead), || (read.1)(ask));
     (said, asked, ticket_lines())
@@ -1059,7 +1059,7 @@ fn a_read_keeps_its_bound_of_requests_with_every_ticket_cut() {
 fn the_open_changes_are_read_as_far_as_the_queue_leaves_pages() {
     for (read, tickets) in [(&BOARD_READS[0], 200u64), (&BOARD_READS[0], 201)] {
         for (count, pages) in [(500, 5), (600, 6), (601, 7)] {
-            name_the_widget();
+            name_the_project();
             let site = site_of((1..=tickets).collect(), forks(count, 7), AS_IT_IS);
             let (said, asked) = answering(read.0, site, || (read.1)(open(5)));
             let left = 14 - tickets.div_ceil(25) as usize;
@@ -1161,7 +1161,7 @@ type MergedRead = (
 /// closed by change 2: the merged changes of each, None where it is cut.
 fn merged_reads(pulls: &[Pull], instead: Instead) -> [MergedRead; 2] {
     ["tickets.closed_since", "tickets.several_with_closers"].map(|method| {
-        name_the_widget();
+        name_the_project();
         let mut pulls = pulls.to_vec();
         pulls.push(pull(2, "MERGED", OWN, &[12]));
         ticket_lines();
@@ -1222,7 +1222,7 @@ fn twenty_from_forks_leave_the_closed_list_whole() {
 #[test]
 fn the_pages_of_the_closed_list_count_with_those_of_the_open_changes() {
     for (open, pages, own) in [(600, 6, 0), (601, 1, 1)] {
-        name_the_widget();
+        name_the_project();
         let mut pulls = vec![pull(1, "MERGED", OWN, &[11])];
         pulls.extend(forks(25, 11));
         pulls.extend((0..open - 25).map(|at| pull(3000 + at, "OPEN", OTHER, &[9000])));
@@ -1353,7 +1353,7 @@ fn ten_together(
     pulls: Vec<Pull>,
     instead: Instead,
 ) -> (Vec<Result<Vec<u64>, wit_site::Outcome>>, Vec<Outbound>) {
-    name_the_widget();
+    name_the_project();
     ticket_lines();
     let site = site_of((7..17).collect(), pulls, instead);
     answering("board.work_items", site, || {
@@ -1497,7 +1497,7 @@ fn the_log_line_stays_the_same_while_the_tickets_do() {
     for read in &BOARD_READS[..1] {
         let mut lines = BTreeSet::new();
         for (count, turned) in [(6, false), (11, false), (12, true), (300, true)] {
-            name_the_widget();
+            name_the_project();
             let mut pulls = forks(count, 7);
             pulls.extend((0..count).map(|n| pull(2000 + n, "OPEN", OTHER, &[9])));
             if turned {
@@ -1539,7 +1539,7 @@ fn the_changes_past_the_page_take_the_room_the_answer_has_left() {
     pulls.extend([pull(900, "OPEN", OWN, &[7]), pull(9, "MERGED", OWN, &[7])]);
     for states in [States::Open, States::Merged] {
         let run = |room: usize| {
-            name_the_widget();
+            name_the_project();
             let site = site_of(vec![7], pulls.clone(), AS_IT_IS);
             let (left, _) = answering("board.work_item", site, || {
                 let mut host = IssueAsk {
@@ -1593,7 +1593,7 @@ fn a_page_past_its_end_with_a_change_twice_does_not_add_up() {
 fn the_links_past_the_list_take_the_room_the_tickets_leave() {
     use crate::answer_size::{CUT_ROOM, LIST_ROOM};
     for (left, cut) in [(100_000, false), (10, true)] {
-        name_the_widget();
+        name_the_project();
         let pulls = vec![pull(900, "OPEN", OWN, &closing_last(7, 60))];
         let ask = open(5);
         let site = site_of(vec![7], pulls.clone(), AS_IT_IS);

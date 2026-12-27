@@ -1,7 +1,8 @@
 use super::recorded_transport::{answer_of, Form};
 use super::tests::{
     answered, answering, change_by, closing, full_pages, links_asked, links_site, listed,
-    many_labels, many_links, question, refused, sent, served_of, through, Many, MEMBER, OTHER, OWN,
+    many_labels, many_links, name_the_project, question, refused, sent, served_of, through, Many,
+    MEMBER, OTHER, OWN,
 };
 use super::*;
 use wit_site::GuestCodeHost;
@@ -881,15 +882,6 @@ fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
 /// The seconds the composed answers stand at.
 const DELTA_S0: &str = "2026-01-01T00:00:00Z";
 const DELTA_S1: &str = "2026-01-01T01:00:00Z";
-
-/// The naming every delta law stands on: the read answers for the
-/// project the host has named and no other.
-fn name_the_project() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
 
 /// One page of the deltas' pull requests question, its next cursor
 /// beside it, with the count the question selects: `total`, the count

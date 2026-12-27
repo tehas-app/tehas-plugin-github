@@ -986,11 +986,11 @@ fn the_change_delta_pages_on_by_its_cursor_and_resumes_at_its_page() {
 
 #[test]
 fn a_cursor_of_a_second_with_no_items_reads_that_second_again() {
-    assert_eq!(
-        reads_delta::resume_cursor(Of::Tickets, Some(T2), None),
-        format!("v1 tickets i={T2}: c=- p=-"),
-        "a mark of an empty seen: the second is read again whole"
-    );
+    let empty = format!("v1 tickets i={T2}: c=- p=-");
+    let place = Place::parse(Of::Tickets, Some(&empty)).expect("a second with nothing taken");
+    let mark = place.items.as_ref().expect("the mark of the tickets");
+    assert_eq!((mark.at, mark.seen.len()), (T2, 0), "read again whole");
+    assert_eq!(place.cursor(), empty);
     let place = Place::parse(Of::Changes, Some("v1 changes i=- c=- p=Y3Vyc29yOjE="))
         .expect("our own text reads back");
     assert_eq!(place.page.as_deref(), Some("Y3Vyc29yOjE="));

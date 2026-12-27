@@ -555,13 +555,6 @@ fn on_one_connection(
     (got, pages, spent.get())
 }
 
-pub(super) fn name_the_project() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
-
 /// What the calls of a delta gave one after another, each from the cursor
 /// of the one before, until one says no more waits.
 struct Walked {

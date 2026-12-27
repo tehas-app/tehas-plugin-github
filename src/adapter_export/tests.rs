@@ -1597,8 +1597,9 @@ pub(crate) fn answered(
 // reserved new ticket link, no file named in a text, and no row in
 // the meter.
 
-/// The words the host names of the project this copy serves.
-fn name_the_instance() {
+/// The words the host names of the project this copy serves, for every
+/// unit law that needs the project named.
+pub(super) fn name_the_project() {
     <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
         owner: "acme".to_string(),
         name: "widget".to_string(),

@@ -13,7 +13,7 @@ fn refusals(rows: &[wit_site::Report], calls: u32) -> bool {
 /// leaves this law.
 #[test]
 fn set_draft_is_refused_with_nothing_sent() {
-    name_the_instance();
+    name_the_project();
     let no = || "7".to_string();
 
     let writes = CodeHostWrites {

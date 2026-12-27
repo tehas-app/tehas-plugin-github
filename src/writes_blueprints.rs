@@ -57,7 +57,7 @@ use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::{self, foreign_text, number};
 use crate::reads_graphql::revision_of;
 use crate::reads_rest::segment;
-use crate::routes::Call;
+use crate::routes::plain_call;
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Settled, Write, Writer};
 
@@ -240,17 +240,6 @@ fn held(body: &[u8], n: u64) -> Did<Held> {
     })
 }
 
-/// A call of one read with the caller's words `arguments`.
-fn call(arguments: Vec<(String, String)>) -> Call {
-    Call {
-        arguments,
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
 /// A blueprint's number as the route takes it, or `Refused(Invalid)`
 /// with nothing sent.
 fn number_of(no: &str) -> Did<u64> {
@@ -278,7 +267,7 @@ fn read_before<T: Transport>(w: &mut Writer<'_, T>, no: u64) -> Did<(Issue, Stri
     let issue = w
         .read(
             "issues.get",
-            &call(vec![("number".into(), no.to_string())]),
+            &plain_call(vec![("number".into(), no.to_string())]),
             |_, _, b: &[u8]| read_issue(b),
         )
         .map_err(unsent)?;
@@ -461,7 +450,7 @@ pub fn edit<T: Transport>(
         |s| {
             let again = s.read(
                 "issues.get",
-                &call(vec![("number".into(), n.to_string())]),
+                &plain_call(vec![("number".into(), n.to_string())]),
                 |_, _, b: &[u8]| read_issue(b),
             );
             match again {
@@ -585,7 +574,7 @@ fn edit_comment_by<T: Transport>(
         true => id.parse().map_err(|_| Outcome::NotFound)?,
         false => return Err(Outcome::NotFound),
     };
-    let ask = || call(vec![("id".into(), n.to_string())]);
+    let ask = || plain_call(vec![("id".into(), n.to_string())]);
     let now = w
         .read("comments.get", &ask(), |_, _, b: &[u8]| held(b, n))
         .map_err(unsent)?;

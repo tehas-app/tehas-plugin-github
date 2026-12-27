@@ -42,6 +42,7 @@ use tehas_ports::{Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::reads_graphql::{self, Got, ItemState};
+use crate::reads_lists::stamp;
 use crate::reads_rest::issue::Ask;
 use crate::routes::{self, Call};
 
@@ -353,36 +354,4 @@ fn standing(node: &Value, not_before: Option<wit_site::At>) -> Result<Standing, 
 /// The ports' `Unread(Malformed)`, spelled once for the page arms.
 fn malformed() -> Outcome {
     Outcome::Unread(Unread::Malformed)
-}
-
-/// The asked second as the site writes it, held to the mapping's own
-/// rule for a datetime word: None is a time that stands no second the
-/// site reads, which no read may ask with.
-fn stamp(secs: wit_site::At) -> Option<String> {
-    let days = secs.div_euclid(86_400);
-    let rest = secs.rem_euclid(86_400);
-    let (y, m, d) = civil_from_days(days);
-    let word = format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
-        rest / 3_600,
-        (rest / 60) % 60,
-        rest % 60,
-    );
-    routes::check_value("datetime", &word).ok()?;
-    Some(word)
-}
-
-/// The civil date of a day count, Hinnant's algorithm as the inverse of
-/// the `reads_graphql` reading of the same shape.
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }

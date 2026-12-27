@@ -23,6 +23,8 @@
 //! whose bytes will not fit the tree's one body. The recordings are those of
 //! `tests/recorded/writes_propose`, each named in its PROVENANCE.
 
+mod instance_routes;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
@@ -488,28 +490,6 @@ fn body(request: &Outbound) -> Value {
     serde_json::from_slice(request.body.as_deref().unwrap_or_default()).expect("a JSON body")
 }
 
-/// Every request the fake was asked is one of the realm's operations, a
-/// route of the mapping on the instance's repository with the factory's
-/// credential, on the api origin, with no word of the host's in it
-/// (law g).
-fn only_the_instances_routes(m: &Mapping, fake: &Fake) {
-    for (op, request) in &fake.asked {
-        assert!(OPERATIONS.contains(&op.as_str()), "asked {op}");
-        let route = m.route(op).expect("a route");
-        assert_eq!(route.credential, "factory", "{op}");
-        assert_eq!(request.origin, "api", "{op}");
-        assert!(
-            request.path == "/repos/{owner}/{repo}"
-                || request.path.starts_with("/repos/{owner}/{repo}/"),
-            "{op}: {}",
-            request.path
-        );
-        for (name, _) in &request.args {
-            assert!(name != "owner" && name != "repo", "{op}: {name}");
-        }
-    }
-}
-
 /// The fake of the clean reads: the repository, no open change, and the
 /// branch absent.
 fn clean(m: &Mapping) -> Fake {
@@ -595,7 +575,7 @@ fn the_proposal_uploads_builds_makes_places_and_opens() {
         body(fake.of("pulls.create")[0]),
         json!({"title": TITLE, "head": BRANCH, "base": "main", "body": "B", "draft": true})
     );
-    only_the_instances_routes(&m, &fake);
+    instance_routes::only_the_instances_routes(&m, &fake.asked, &OPERATIONS);
 }
 
 /// A press of a proposal already made: one open change of the branch

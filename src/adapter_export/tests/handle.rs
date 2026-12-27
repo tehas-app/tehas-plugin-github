@@ -748,7 +748,7 @@ fn a_search_of_more_raw_nodes_than_its_first_reads_malformed() {
     // The search reads compose their own string under the named
     // instance's repository: without a naming they refuse before any
     // ask, so the law names one.
-    name_the_instance();
+    name_the_project();
     let padded = String::from_utf8(search_answer("null"))
         .expect("utf-8")
         .replacen(
@@ -1222,7 +1222,7 @@ pub(crate) mod refused_answers {
 /// the world's outcome as one word, the lines the log was told, and the
 /// rows the handle recorded.
 fn recent_answered(body: &[u8]) -> (String, Vec<String>, usize) {
-    name_the_instance();
+    name_the_project();
     let _ = crate::wit_shell::told_lines();
     let handle = Tickets::default();
     let (got, asked) = through(vec![answered(200, &[], body)], || {
@@ -1295,7 +1295,7 @@ fn a_type_that_is_no_plain_word_is_an_unnamed_refusal() {
 /// though no data stands beside it, and no refusal is told.
 #[test]
 fn a_rate_limited_answer_of_recent_tickets_stays_spent() {
-    name_the_instance();
+    name_the_project();
     let _ = crate::wit_shell::told_lines();
     let body =
         br#"{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#;
@@ -2249,7 +2249,7 @@ fn linked_by_each_handle(what: &wit_site::Cite) -> Vec<Option<String>> {
 /// does a marker the table cannot write.
 #[test]
 fn naming_the_instance_makes_every_cite_answer_the_site_word() {
-    name_the_instance();
+    name_the_project();
     let cases = [
         (ticket_cite("42"), "#42"),
         (ticket_key_cite("TEH-11"), "#TEH-11"),
@@ -2275,7 +2275,7 @@ fn naming_the_instance_makes_every_cite_answer_the_site_word() {
 /// marker the table cannot write quotes nothing.
 #[test]
 fn a_cited_marker_and_mark_are_the_quoted_table_words() {
-    name_the_instance();
+    name_the_project();
     use crate::bindings::tehas::adapter::outcome::{Act, State};
     let cases = [
         (
@@ -2339,7 +2339,7 @@ fn every_cite_answers_unwired_until_the_instance_is_named() {
 /// does not say whose page it is.
 #[test]
 fn naming_the_instance_opens_the_pages_of_its_items() {
-    name_the_instance();
+    name_the_project();
     let pages = [
         (
             ticket_cite("42"),
@@ -2390,7 +2390,7 @@ fn every_link_answers_unwired_until_the_instance_is_named() {
 /// rule.
 #[test]
 fn naming_the_instance_files_tickets_on_the_projects_page() {
-    name_the_instance();
+    name_the_project();
     let link = Tickets::new_ticket_link(&Tickets::default(), "A b".to_string(), "c&d".to_string());
     assert!(tehas_ports::WebLink::new(&link).is_ok(), "{link:?}");
     assert_eq!(
@@ -2419,7 +2419,7 @@ fn naming_the_instance_files_tickets_on_the_projects_page() {
 /// store the manifest grants no origin, name no file.
 #[test]
 fn naming_the_instance_names_the_files_a_text_links_to() {
-    name_the_instance();
+    name_the_project();
     let text = "see https://github.com/acme/widget/files/12/report%20one.pdf, \
                     https://github.com/acme/widget/assets/7/deadbeef, \
                     https://github.com/user-attachments/files/3/log.txt, \
@@ -2465,7 +2465,7 @@ fn naming_the_instance_names_the_files_a_text_links_to() {
 
 /// The names of the files `text` links to, once the project is named.
 fn names_in(text: &str) -> Vec<Option<String>> {
-    name_the_instance();
+    name_the_project();
     Blueprints::attachments_in(&Blueprints::default(), text.to_string())
         .into_iter()
         .map(|file| file.name)
@@ -2570,7 +2570,7 @@ fn attachments_in_answer_unwired_until_the_instance_is_named() {
 /// opened by, the port of the call and the pool the route names.
 #[test]
 fn naming_the_instance_makes_the_meter_count_each_request() {
-    name_the_instance();
+    name_the_project();
     let handle = Tickets {
         reports: RefCell::default(),
         caller: Some("cycle.report".to_string()),
@@ -2677,7 +2677,7 @@ fn the_meter_answers_unwired_until_the_instance_is_named() {
 /// web words keep the project the component first heard.
 #[test]
 fn the_first_naming_of_the_instance_holds() {
-    name_the_instance();
+    name_the_project();
     <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
         owner: "other".to_string(),
         name: "thang".to_string(),
@@ -3174,7 +3174,7 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
 /// `NotFound`, told after the walk alone, the search never asked.
 #[test]
 fn a_target_filter_walks_the_milestones_under_its_own_entry() {
-    name_the_instance();
+    name_the_project();
     let filter = || {
         let mut filter = any_filter();
         filter.target = Some("3".to_string());

@@ -629,7 +629,7 @@ impl wit_site::GuestTickets for Tickets {
             let whole = self.read_met(
                 "tickets",
                 "note-edits",
-                edits_call(number, cursor.as_deref()),
+                crate::reads_rest::issue::edits_call(number, cursor.as_deref()),
                 None,
                 read_note_edits,
             );
@@ -1114,24 +1114,6 @@ const BIGID_DIGITS: usize = 20;
 /// The most pages of the by-number comment edits document one read
 /// turns, the cap the comment pages keep.
 const EDITS_PAGES: usize = 100;
-
-/// The words of a by-number comment edits question: the number of the
-/// issue the comment stands on, and the mark of the next page once the
-/// walk carries one — the component's plain words and nothing else, the
-/// host filling the repository words from the instance.
-fn edits_call(number: u64, cursor: Option<&str>) -> Call {
-    let mut variables = vec![("number".to_string(), number.to_string())];
-    if let Some(cursor) = cursor {
-        variables.push(("cursor".to_string(), cursor.to_string()));
-    }
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables,
-        body: None,
-        trigger: None,
-    }
-}
 
 /// The outcome of the windowed ticket's digest read that failed, judged
 /// for absence as the standing read judges it

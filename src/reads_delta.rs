@@ -62,13 +62,13 @@ use crate::answer_size::{held, Room, LIST_ROOM};
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::change_links::{left_out, marked, Fate, InOrder, Why, ASKS_MAX};
-use crate::reads_graphql::{self, DeltaIssue, Slot};
+use crate::reads_graphql::{self, civil_from_days, DeltaIssue, Slot};
 use crate::reads_rest::{
     epoch,
     issue::{Answered, Ask, ISSUES_GET, PULLS_GET},
     read_markers_of, rest_account, segment, text_sum, web_link,
 };
-use crate::routes::Call;
+use crate::routes::{plain_call, Call};
 use crate::status::sent_at;
 use crate::web_words::Instance;
 
@@ -421,26 +421,6 @@ impl Place {
     }
 }
 
-/// The cursor of a reader that starts at a second it has read up to:
-/// each mark names the second with nothing taken in it, so the next pass
-/// reads that second again and answers only what it has not taken.
-pub fn resume_cursor(of: Of, items: Option<i64>, comments: Option<i64>) -> String {
-    let place = Place {
-        of,
-        items: items.map(|at| Mark {
-            at,
-            seen: Vec::new(),
-        }),
-        comments: comments.map(|at| Mark {
-            at,
-            seen: Vec::new(),
-        }),
-        page: None,
-        later: Vec::new(),
-    };
-    place.cursor()
-}
-
 /// The mark a cursor word names: `-` for none, else the second, a colon,
 /// and the items taken in it, each a plain decimal and none of them
 /// twice. The outer None is a word that names no mark.
@@ -545,21 +525,6 @@ fn stamp(secs: i64) -> String {
         (rest / 60) % 60,
         rest % 60
     )
-}
-
-/// The civil date of a day count, Hinnant's algorithm as the inverse of
-/// the `reads_graphql` reading of the same shape.
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 /// One entry of a list the read gave: the second it stands at, the item
@@ -913,7 +878,7 @@ impl Walk {
                 }
             };
             self.asked += 1;
-            let (told, smaller) = host.ask_told(document, call(words));
+            let (told, smaller) = host.ask_told(document, plain_call(words));
             let finished = self.finished(&told, smaller);
             self.refused = smaller;
             if smaller && self.items.at < SMALLER.len() {
@@ -969,17 +934,6 @@ impl Walk {
             let full = rows.len() >= size;
             return Ok((answer, rows, full));
         }
-    }
-}
-
-/// The call of a persisted question with the caller's argument words.
-fn call(arguments: Vec<(String, String)>) -> Call {
-    Call {
-        arguments,
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
     }
 }
 
@@ -1720,7 +1674,7 @@ fn probe<A: Ask>(
     };
     let present = match host.ask(
         operation,
-        call(vec![("number".to_string(), number.to_string())]),
+        plain_call(vec![("number".to_string(), number.to_string())]),
     ) {
         Ok(answer) => {
             let v: Value = serde_json::from_slice(&answer.body)
@@ -2488,7 +2442,7 @@ fn once_more<A: Ask>(
     left: usize,
 ) -> Again {
     let most = host.walk.cost + left;
-    let mut words = call(Vec::new());
+    let mut words = plain_call(Vec::new());
     words
         .variables
         .push(("number".to_string(), one.number.to_string()));

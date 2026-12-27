@@ -18,8 +18,8 @@
 //! fields are known here and nowhere else (R1).
 //!
 //! Each reader decodes exactly the shape its document selects from the
-//! corpus (`corpus`): Viewer, Branch, OneTag, Tags, BranchChecks and
-//! Repository for the code host; IssueEvents, CommentsHistory,
+//! corpus (`corpus`): Viewer, Branch, OneTag, Tags and
+//! BranchChecks for the code host; IssueEvents, CommentsHistory,
 //! IssueBlockersCounted, IssuePartsCounted, SearchIssues, SearchCount, ClosedSince,
 //! IssueTypes, LabelsWithIds, IssueList, IssuesWithClosers, BodiesHistory
 //! and BoardMoreFiles for the ticket realm, the blueprint edits and the
@@ -487,6 +487,20 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
+}
+
+/// The civil date of a day count, the inverse of [`days_from_civil`].
+pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 /// How many days the month `m` of year `y` has.
@@ -1140,36 +1154,6 @@ pub fn branch_checks(body: &[u8]) -> Got<Option<(wit_site::CommitId, wit_site::C
 pub fn branch_checks_named(body: &[u8]) -> Got<HeldRef<HeadChecks>> {
     let page = head_page(body)?;
     Ok(page.map(|(name, page)| (name, page.and_then(|page| head_checks(page, Vec::new())))))
-}
-
-/// The facts read (`Repository`): what the site says of the project.
-/// The document selects the id and the name alone, so those two are
-/// read (the name folded as the world asks) and the rest of the record
-/// stands as the site did not say it: `public`, `tracker-on` and
-/// `archived` false and no default branch. The caller work
-/// (tehas-factory#3325) names the gap; nothing here is made up of what
-/// the document does not select.
-pub fn facts(body: &[u8]) -> Got<wit_site::Facts> {
-    facts_of(body).ok_or(Unread::Malformed)
-}
-
-/// The facts answer read, None where it does not parse.
-fn facts_of(body: &[u8]) -> Option<wit_site::Facts> {
-    let answer = data(body)?;
-    let repository = answer.get("repository")?;
-    let database = repository
-        .get("databaseId")
-        .and_then(Value::as_u64)
-        .filter(|id| *id > 0)?;
-    let name = text(repository, "nameWithOwner").filter(|n| !n.is_empty())?;
-    Some(wit_site::Facts {
-        id: Some(database.to_string()),
-        name: name.to_ascii_lowercase(),
-        public: false,
-        tracker_on: false,
-        archived: false,
-        default_branch: String::new(),
-    })
 }
 
 // The ticket realm's readers, the blueprint edits and the board's files.
@@ -4070,21 +4054,11 @@ pub fn what(body: &[u8]) -> Got<Vec<Slot<wit_site::Item>>> {
 /// none is made up. A change that cannot be read whole is no answer,
 /// fail closed.
 pub fn changes(body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
-    worded(changes_answer(body, pull_of))
+    worded(changes_answer(body))
 }
-
-/// The changes read of a Bodies document (`PullsListBodies`): as
-/// [`changes`], each change with its body ([`pull_with_body`]); a node
-/// without its body is `Unread(Malformed)`.
-pub fn changes_bodies(body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
-    worded(changes_answer(body, pull_with_body))
-}
-
-/// One change of a pulls answer, read by the document's own reader.
-type PullReader = fn(&Value, Option<u64>) -> Read<wit_site::ChangeDigest>;
 
 /// The changes answer read.
-fn changes_answer(body: &[u8], pull: PullReader) -> Read<wit_site::WholeChangeDigest> {
+fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     // The document selects the id: an answer without it is no answer.
@@ -4098,44 +4072,13 @@ fn changes_answer(body: &[u8], pull: PullReader) -> Read<wit_site::WholeChangeDi
     let mut out = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for node in nodes {
-        let digest = take!(pull(node, here));
+        let digest = take!(pull_of(node, here));
         if !seen.insert(digest.no.clone()) {
             return Some(Err(Unread::Inconsistent));
         }
         out.push(digest);
     }
     Some(Ok(out))
-}
-
-/// A page of a pulls document (`PullsList`, `PullsListViewer`) read for
-/// a filter the component applies itself: the database id of the
-/// account asking where the document asks it, whether the site says
-/// more pages follow, and the page's changes, each read whole. A page
-/// that says more follows holds no change: the component cannot ask the
-/// next page (its cursor is no word the host fills), so it never filters
-/// a part of the list.
-pub struct PullsPage {
-    /// The database id of the account asking, where the document asks it.
-    pub viewer: Option<u64>,
-    /// Whether the site says more pages follow.
-    pub more: bool,
-    /// The changes of the page, whole; none where more pages follow.
-    pub changes: Vec<wit_site::ChangeDigest>,
-}
-
-/// The pulls page read: see [`PullsPage`]. The count must give as many as
-/// the nodes, each change must read whole and no number may be named
-/// twice, as the changes read holds them.
-pub fn pulls_page(body: &[u8]) -> Got<PullsPage> {
-    worded(pulls_page_answer(body, pull_of))
-}
-
-/// The pulls page read of a Bodies document (`PullsListBodies`,
-/// `PullsListViewerBodies`): as [`pulls_page`], each change with its
-/// body ([`pull_with_body`]); a node without its body is
-/// `Unread(Malformed)`.
-pub fn pulls_page_bodies(body: &[u8]) -> Got<PullsPage> {
-    worded(pulls_page_answer(body, pull_with_body))
 }
 
 /// The database id of the account asking: None where the document asks
@@ -4146,39 +4089,6 @@ fn viewer_id(answer: &Value) -> Option<Option<u64>> {
         None => Some(None),
         Some(viewer) => viewer.get("databaseId").and_then(Value::as_u64).map(Some),
     }
-}
-
-/// The pulls page answer read.
-fn pulls_page_answer(body: &[u8], pull: PullReader) -> Read<PullsPage> {
-    let answer = data(body)?;
-    let viewer = viewer_id(&answer)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    // The document selects the id: an answer without it is no answer.
-    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
-    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
-    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
-    if page.get("hasNextPage").and_then(Value::as_bool)? {
-        return Some(Ok(PullsPage {
-            viewer,
-            more: true,
-            changes: Vec::new(),
-        }));
-    }
-    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
-    let mut changes = Vec::with_capacity(nodes.len());
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    for node in nodes {
-        let digest = take!(pull(node, here));
-        if !seen.insert(digest.no.clone()) {
-            return Some(Err(Unread::Inconsistent));
-        }
-        changes.push(digest);
-    }
-    Some(Ok(PullsPage {
-        viewer,
-        more: false,
-        changes,
-    }))
 }
 
 /// The changes by number read (`PullsByNumber`, `PullsByNumberViewer`):
@@ -4200,6 +4110,9 @@ pub fn pulls_by_number_bodies(
 ) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
     pulls_by_number_with(body, pull_with_body)
 }
+
+/// One change of an answer, read by the document's own reader.
+type PullReader = fn(&Value, Option<u64>) -> Read<wit_site::ChangeDigest>;
 
 /// [`pulls_by_number`] and [`pulls_by_number_bodies`], each alias read by
 /// `pull`.

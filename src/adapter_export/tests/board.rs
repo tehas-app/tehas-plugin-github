@@ -7779,14 +7779,6 @@ fn every_read_that_lists_changes_has_its_row() {
     assert_eq!(gives, rows);
 }
 
-/// Names the project of [`lists_site`].
-fn name_the_widget() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
-
 /// The one read that passes a change of the repository which is too large to
 /// be read whole. Nothing is started or merged by it, and the list goes on.
 const PASSES_TOO_LARGE: &str = "code-host.delta";
@@ -7799,7 +7791,7 @@ const PASSES_TOO_LARGE: &str = "code-host.delta";
 #[test]
 fn no_read_that_lists_changes_answers_without_one_of_the_repository() {
     for (method, call) in LISTS_CHANGES {
-        name_the_widget();
+        name_the_project();
         for by in [OWN, MEMBER] {
             for (links, whole) in [(50, true), (51, true), (501, false)] {
                 crate::wit_shell::told_lines();
@@ -7832,7 +7824,7 @@ fn no_read_that_lists_changes_answers_without_one_of_the_repository() {
 #[test]
 fn no_read_that_lists_changes_fails_for_one_from_a_fork() {
     for (method, call) in LISTS_CHANGES {
-        name_the_widget();
+        name_the_project();
         let cases = [(501, (|| None) as Told, "more than 500 links")]
             .into_iter()
             .chain([
@@ -7874,7 +7866,7 @@ fn where_the_branch_is_decides_alone_in_every_read_that_lists_changes() {
         (OWN_LABELS, 1),
     ];
     for (method, call) in LISTS_CHANGES {
-        name_the_widget();
+        name_the_project();
         for (by, links) in cases {
             crate::wit_shell::told_lines();
             let (got, _) = answering(method, lists_site(by, links, || None), call);
@@ -7906,7 +7898,7 @@ fn every_ticket_of_the_board_says_that_a_change_of_it_was_left_out() {
         closers_board_ask(states, whole, 5)
     };
     for (links, left_out) in [(50, false), (51, false), (501, true)] {
-        name_the_widget();
+        name_the_project();
         let site = || lists_site(OTHER, links, || None);
         for states in [world::ChangeStates::Merged, world::ChangeStates::All] {
             let closed = answering("board.closed_work", site(), || {
@@ -8049,7 +8041,7 @@ fn seven_gives(got: &TicketSeven) -> Option<(Vec<(String, usize)>, bool)> {
 fn a_ticket_with_its_open_changes_alone_stands_without_one_from_a_fork() {
     let change = |no, by, links| change_of_seven(no, "OPEN", by, links);
     for (method, call) in READS_SEVEN {
-        name_the_widget();
+        name_the_project();
         let read = |changes: Vec<serde_json::Value>| {
             crate::wit_shell::told_lines();
             let ask = closers_board_ask(world::ChangeStates::Open, false, 5);
@@ -8092,7 +8084,7 @@ fn a_change_that_is_left_out_takes_no_place_among_the_open_ones() {
         ((0, 0), (6, 501), None),
     ];
     for (method, call) in READS_SEVEN {
-        name_the_widget();
+        name_the_project();
         for ((forks, fork_links), (own, own_links), given) in cases {
             let of = |from: u64, count: u64, by, links| {
                 (from..from + count).map(move |no| change_of_seven(no, "OPEN", by, links))
@@ -8148,7 +8140,7 @@ fn a_change_that_is_left_out_takes_no_place_in_the_window() {
     ];
     // The queue's own page has open changes alone.
     for (method, call) in &READS_SEVEN[..READS_SEVEN.len() - 1] {
-        name_the_widget();
+        name_the_project();
         let states = match *method {
             "board.closed_work" | "board.target_work" => world::ChangeStates::Merged,
             _ => world::ChangeStates::All,
@@ -8209,7 +8201,7 @@ fn a_ticket_keeps_the_word_of_its_page_that_there_are_more() {
     for links in [50, 501] {
         for (at, states) in states.into_iter().enumerate() {
             for told in [false, true] {
-                name_the_widget();
+                name_the_project();
                 let site = lists_site(OTHER, 50, || None);
                 let open = closers_board_ask(world::ChangeStates::Open, false, 5);
                 let work = answering("board.work_item", site, || ticket_seven(open)).0;
@@ -8243,7 +8235,7 @@ fn a_ticket_keeps_the_word_of_its_page_that_there_are_more() {
 #[test]
 fn every_read_that_lists_changes_asks_five_requests_more_at_most() {
     for (method, call) in LISTS_CHANGES {
-        name_the_widget();
+        name_the_project();
         let asked = |links| {
             answering(method, lists_site(OTHER, links, || None), call)
                 .1
@@ -8366,7 +8358,7 @@ fn one_ticket_never_answers_without_a_change_of_the_repository() {
 /// the delta passed it.
 #[test]
 fn a_read_by_number_after_a_cut_list_never_answers_without_the_change() {
-    name_the_widget();
+    name_the_project();
     let mut turn = 0;
     let mut pairs = BTreeSet::new();
     for told in UNANSWERED_OR_LIMITED {

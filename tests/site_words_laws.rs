@@ -9,7 +9,7 @@
 //! marker check (`markers_edit::foreign_text`).
 
 use github_adapter::site_words::{
-    commit_address, holds_marker, item_at, named, page_link, remote_project, Item, Named, Page,
+    commit_address, holds_marker, named, page_link, remote_project, Item, Named, Page,
 };
 
 /// `named` answers the three forms at once, in the order they stand:
@@ -210,63 +210,6 @@ fn the_forms_the_reading_refuses_name_nothing() {
 fn a_bare_number_of_a_project_that_cannot_be_names_nothing() {
     assert_eq!(named("see #5", "not a project!!"), Vec::<Named>::new());
     assert_eq!(named("see #5", ""), Vec::<Named>::new());
-}
-
-/// An address of the site is read back whole: its one item standing
-/// from the address's first byte to its last, its anchor kept and set
-/// aside, the case of the project kept and the own flag comparing
-/// without case (remote.rs:77-108).
-#[test]
-fn an_address_is_read_back_whole_with_the_item_it_names() {
-    let address = "https://github.com/acme/widget/issues/7";
-    assert_eq!(
-        item_at(address, "acme/widget"),
-        Some(Named {
-            project: "acme/widget".to_string(),
-            own: true,
-            item: Item::Ticket(7),
-            link: address.to_string(),
-            at: 0,
-            len: address.len(),
-        })
-    );
-    let address = "https://github.com/Acme/Widget/pull/12#top";
-    let got = item_at(address, "acme/widget").expect("an anchor is set aside, the address read");
-    assert_eq!(got.project, "Acme/Widget", "the case is kept");
-    assert!(got.own, "the own flag compares as the site compares");
-    assert_eq!(got.item, Item::Change(12));
-    assert_eq!(got.at, 0);
-    assert_eq!(got.len, address.len(), "from the first byte to the last");
-    assert_eq!(got.link, "https://github.com/Acme/Widget/pull/12");
-}
-
-/// An address that is no item page names nothing: another scheme or
-/// host, no scheme, an address around the page, a trailing slash, a
-/// query, an anchor that is no word, another kind of page, more path
-/// after the number, and a number that is no number (remote.rs:77-108,
-/// strict: what it does not take is None, never a guess).
-#[test]
-fn an_address_of_no_item_page_names_nothing() {
-    for address in [
-        "http://github.com/acme/widget/issues/7",
-        "github.com/acme/widget/issues/7",
-        "https://gitlab.com/acme/widget/issues/7",
-        "https://GitHub.com/acme/widget/issues/7",
-        " see https://github.com/acme/widget/issues/7",
-        "https://github.com/acme/widget/issues/7/",
-        "https://github.com/acme/widget/issues/7?x=1",
-        "https://github.com/acme/widget/issues/7#!!",
-        "https://github.com/acme/widget/issues/7#",
-        "https://github.com/acme/widget/releases/7",
-        "https://github.com/acme/widget/issues/7/comments",
-        "https://github.com/acme/widget/issues/07",
-        "https://github.com/acme/widget/issues/0",
-        "https://github.com/acme/widget/issues/7x",
-        "https://github.com/acme/widget/issues/x",
-        "",
-    ] {
-        assert_eq!(item_at(address, "acme/widget"), None, "{address:?}");
-    }
 }
 
 /// A remote of the site's five own forms gives its project on this

@@ -26,7 +26,7 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_graphql;
 use crate::reads_rest;
-use crate::routes::{self, Call};
+use crate::routes::{self, no_words, Call};
 use crate::web_words::Instance;
 
 /// The repository's rest read.
@@ -111,19 +111,6 @@ fn issue_call(number: u64, query: Vec<(String, String)>) -> Call {
     }
 }
 
-/// The words of a persisted question: none. The host fills every
-/// variable of a persisted operation, the owner and the name from the
-/// instance and the number from the port call in flight.
-fn question() -> Call {
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
 /// The words of a persisted question that names its change: the number
 /// stands as the component's own word, and past the first page the mark
 /// the page before gave stands beside it, the two words the board
@@ -167,7 +154,7 @@ fn ticket_number(key: &wit_site::TicketKey) -> Result<u64, Outcome> {
 /// The facts read: the repository's rest read, every field the world's
 /// record names read from it. See [`read_facts`].
 pub fn facts<A: Ask>(host: &mut A) -> Result<wit_site::Facts, Outcome> {
-    let answer = host.ask(REPOS_GET, question())?;
+    let answer = host.ask(REPOS_GET, no_words())?;
     read_facts(&answer.body).map_err(unread)
 }
 
@@ -238,7 +225,7 @@ fn repository_of(v: &Value) -> Option<Repository<'_>> {
 /// and git authenticates a push through the credential its host gives it,
 /// as the factory's remote does (`port/code_host/remote.rs`).
 pub fn remote<A: Ask>(host: &mut A, _access: wit_site::Access) -> Result<String, Outcome> {
-    let answer = host.ask(REPOS_GET, question())?;
+    let answer = host.ask(REPOS_GET, no_words())?;
     read_remote(&answer.body)
 }
 
@@ -285,7 +272,7 @@ pub fn merge_ways<A: Ask>(
     host: &mut A,
     project: &Instance,
 ) -> Result<wit_site::MergeWays, Outcome> {
-    let answer = host.ask(REPOS_GET, question())?;
+    let answer = host.ask(REPOS_GET, no_words())?;
     read_merge_ways(&answer.body, project)
 }
 
@@ -533,7 +520,7 @@ fn visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
     if why != Outcome::NotFound {
         return why;
     }
-    match host.ask(REPOS_GET, question()) {
+    match host.ask(REPOS_GET, no_words()) {
         Ok(_) => Outcome::NotFound,
         Err(Outcome::NotFound) => Outcome::Forbidden,
         Err(other) => other,
@@ -547,7 +534,7 @@ fn ask_question<A: Ask, V>(
     operation: &str,
     read: fn(&[u8]) -> Result<V, Unread>,
 ) -> Result<V, Outcome> {
-    let answer = host.ask(operation, question())?;
+    let answer = host.ask(operation, no_words())?;
     if reads_graphql::holds_none(&answer.body, reads_graphql::ASKED_ISSUE) {
         return Err(Outcome::NotFound);
     }
@@ -924,7 +911,7 @@ impl<A: Ask> Ask for Counted<'_, A> {
 
 /// The words of the by-number edits ask: the issue's number and, past
 /// the first page, the cursor the last page gave.
-fn edits_call(number: u64, cursor: Option<&str>) -> Call {
+pub(crate) fn edits_call(number: u64, cursor: Option<&str>) -> Call {
     let mut variables = vec![("number".to_string(), number.to_string())];
     if let Some(cursor) = cursor {
         variables.push(("cursor".to_string(), cursor.to_string()));
@@ -1763,7 +1750,7 @@ fn change_once<A: Ask>(
     // its number from the argument, which the host fills from the call
     // in flight, so this question carries no word, unlike the board's
     // files above, whose number is the component's own to give.
-    let answer = host.ask(CHANGE_EDITS, question())?;
+    let answer = host.ask(CHANGE_EDITS, no_words())?;
     let gives = reads_graphql::change_edits(&answer.body).map_err(unread)?;
     if gives.no != number || gives.head != stamp.head || gives.updated != stamp.updated {
         return Err(unread(Unread::Inconsistent));
@@ -2086,11 +2073,11 @@ fn change_conversation<A: Ask>(
 /// with the repository not asked. The release, where answered, reads as
 /// [`reads_rest::release_one`] reads it.
 pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>, Outcome> {
-    match host.ask(LATEST_RELEASE, question()) {
+    match host.ask(LATEST_RELEASE, no_words()) {
         Ok(answer) => reads_rest::release_one(&answer.headers, &answer.body)
             .map(Some)
             .map_err(unread),
-        Err(Outcome::NotFound) => match host.ask(REPOS_GET, question()) {
+        Err(Outcome::NotFound) => match host.ask(REPOS_GET, no_words()) {
             Ok(_) => Ok(None),
             Err(Outcome::NotFound) => Err(Outcome::NotFound),
             Err(other) => Err(other),

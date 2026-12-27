@@ -43,8 +43,9 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::change_links::left_out;
 use crate::reads_graphql;
 use crate::reads_graphql::Got;
+use crate::reads_lists::call;
 use crate::reads_rest::issue::{Answered, Ask};
-use crate::routes::{self, Call};
+use crate::routes;
 use serde_json::Value;
 
 /// The project's pull requests, every page on the component's cursor;
@@ -365,20 +366,6 @@ fn ask_page<A: Ask>(
             continue;
         }
         return told.map(|answer| (answer, size));
-    }
-}
-
-/// The words of one call of the component alone: the arguments, query
-/// and body stand empty for a persisted read, as [`Call`] holds them;
-/// the words a page carries are the cursor before it read and, on a
-/// twin, the page size.
-fn call(variables: Vec<(String, String)>) -> Call {
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables,
-        body: None,
-        trigger: None,
     }
 }
 

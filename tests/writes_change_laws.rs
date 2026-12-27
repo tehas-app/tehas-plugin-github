@@ -18,6 +18,8 @@
 //! `crates/github-client/src/ports/code_host_writes.rs` (`edit_of`,
 //! `close_of`, `merge_of` and `tag_of`).
 
+mod instance_routes;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
@@ -207,26 +209,9 @@ impl Transport for Fake {
     }
 }
 
-/// Every request the fake was asked is one of the realm's operations, a
-/// route of the mapping on the instance's repository with the factory's
-/// credential, on the api origin, with no word of the host's in it
-/// (law g).
+/// The requests the fake was asked, held to the realm's own.
 fn only_the_instances_routes(m: &Mapping, fake: &Fake) {
-    for (op, request) in &fake.asked {
-        assert!(OPERATIONS.contains(&op.as_str()), "asked {op}");
-        let route = m.route(op).expect("a route");
-        assert_eq!(route.credential, "factory", "{op}");
-        assert_eq!(request.origin, "api", "{op}");
-        assert!(
-            request.path == "/repos/{owner}/{repo}"
-                || request.path.starts_with("/repos/{owner}/{repo}/"),
-            "{op}: {}",
-            request.path
-        );
-        for (name, _) in &request.args {
-            assert!(name != "owner" && name != "repo", "{op}: {name}");
-        }
-    }
+    instance_routes::only_the_instances_routes(m, &fake.asked, &OPERATIONS);
 }
 
 // ------------------------------------------------------------- the calls

@@ -69,7 +69,7 @@ use tehas_ports::{Outcome, Passing, Pool, Refusal, Sent, Unread};
 
 use crate::bindings::exports::tehas::adapter::credential as wit_credential;
 use crate::reads_rest;
-use crate::routes::Call;
+use crate::routes::{no_words, Call};
 use crate::status;
 use crate::transport::{self, Answer, Error};
 
@@ -129,19 +129,6 @@ pub trait Ask {
     /// Ask `operation` with no argument and no body, and answer as the
     /// site did, or with the host's error.
     fn ask(&mut self, operation: &str, call: Call) -> Result<Answer, Error>;
-}
-
-/// The call of a credential row: no argument, no query, no variable,
-/// no body. The host fills every value of every row; a word here would
-/// be the component filling a row of its own, which the world refuses.
-fn no_words() -> Call {
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
 }
 
 /// One row asked of `host`: its answer whole, or the host's own error

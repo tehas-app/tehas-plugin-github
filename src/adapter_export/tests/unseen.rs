@@ -9,7 +9,6 @@
 use serde_json::{json, Value};
 
 use super::super::wit_site::GuestBoard;
-use super::deltas::name_the_project;
 use super::work_items::{issue, labeled, list, project, GitHub};
 use super::*;
 

@@ -9,20 +9,13 @@ use serde_json::{json, Value};
 use tehas_ports::laws::runs as laws;
 use tehas_ports::{self as p, Conclusion};
 
-use super::tests::{answered, answering, served_of, through, word};
+use super::tests::{answered, answering, name_the_project, served_of, through, word};
 use super::wit_site::{GuestRuns, RunFilter};
 use super::*;
 use crate::transport::{Answer as Given, Error, Rule};
 
 const LIST: &str = "runs.recent";
 const ONE: &str = "runs.run";
-
-fn name_the_project() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
 
 fn sha(c: char) -> String {
     c.to_string().repeat(40)

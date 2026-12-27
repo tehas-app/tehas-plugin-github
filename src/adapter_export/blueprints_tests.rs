@@ -1,4 +1,4 @@
-use super::tests::{answered, served_of, through, word};
+use super::tests::{answered, name_the_project, served_of, through, word};
 use super::*;
 use wit_site::GuestBlueprints;
 
@@ -180,15 +180,6 @@ fn the_served_reads_are_the_reads_the_component_answers() {
 /// The seconds the composed answers stand at.
 const DELTA_S0: &str = "2026-01-01T00:00:00Z";
 const DELTA_S1: &str = "2026-01-01T01:00:00Z";
-
-/// The naming every delta law stands on: the read answers for the
-/// project the host has named and no other.
-fn name_the_project() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
 
 /// One page of the deltas' issues question, its next cursor beside it.
 /// The document selects the project's id, so the page carries it.

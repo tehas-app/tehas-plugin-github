@@ -14,6 +14,8 @@
 //! with nothing. The world's records answer `Debug`
 //! and not `PartialEq`, so a whole value is held by its fields.
 
+mod mapping_text;
+
 use std::collections::{BTreeMap, VecDeque};
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
@@ -23,6 +25,7 @@ use github_adapter::reads_board_lists::{
 };
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::{self, Call};
+use mapping_text::with_source;
 use serde_json::{json, Value};
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -758,27 +761,6 @@ fn named(variables: &[(&str, &str)]) -> Call {
         body: None,
         trigger: None,
     }
-}
-
-/// The committed text of the mapping with one variable's source word
-/// changed on one route.
-fn with_source(operation: &str, name: &str, source: &str) -> String {
-    let mut text: Value =
-        serde_json::from_str(include_str!("../src/routes.json")).expect("the mapping is json");
-    let route = text["routes"]
-        .as_array_mut()
-        .expect("the routes")
-        .iter_mut()
-        .find(|r| r["operation"] == operation)
-        .expect("the route");
-    let variable = route["variables"]
-        .as_array_mut()
-        .expect("the variables")
-        .iter_mut()
-        .find(|v| v["name"] == name)
-        .expect("the variable");
-    variable["source"] = Value::String(source.to_string());
-    text.to_string()
 }
 
 /// The ruled standing of the four documents' words, read from the

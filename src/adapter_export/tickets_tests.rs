@@ -1,5 +1,6 @@
 use super::tests::{
-    answered, answering, behind, full_text, part, question, refused, sent, served_of, through,
+    answered, answering, behind, full_text, name_the_project, part, question, refused, sent,
+    served_of, through,
 };
 use super::*;
 use crate::transport::{Answer, Error};
@@ -3278,15 +3279,6 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
 /// cursor marks them by.
 const DELTA_S0: &str = "2026-01-01T00:00:00Z";
 const DELTA_S1: &str = "2026-01-01T01:00:00Z";
-
-/// The naming every delta law stands on: the read answers for the
-/// project the host has named and no other.
-fn name_the_project() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
 
 /// One page of the deltas' issues question, its next cursor beside it.
 /// The document selects the project's id, so the page carries it.

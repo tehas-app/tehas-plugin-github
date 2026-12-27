@@ -51,7 +51,7 @@ use crate::reads_graphql::Got;
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
-use crate::reads_graphql;
+use crate::reads_graphql::{self, civil_from_days};
 use crate::reads_rest::issue::Ask;
 use crate::routes::{self, Call};
 
@@ -1160,7 +1160,7 @@ fn marks_walk<A: Ask>(host: &mut A, bound: usize) -> MarksWalk {
 /// The asked second as the site writes it, held to the mapping's own
 /// rule for a datetime word: None is a time that stands no second the
 /// site reads, which no read may ask with.
-fn stamp(secs: wit_site::At) -> Option<String> {
+pub(crate) fn stamp(secs: wit_site::At) -> Option<String> {
     let days = secs.div_euclid(86_400);
     let rest = secs.rem_euclid(86_400);
     let (y, m, d) = civil_from_days(days);
@@ -1172,19 +1172,4 @@ fn stamp(secs: wit_site::At) -> Option<String> {
     );
     routes::check_value("datetime", &word).ok()?;
     Some(word)
-}
-
-/// The civil date of a day count, Hinnant's algorithm as the inverse
-/// of the `reads_graphql` reading of the same shape.
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }

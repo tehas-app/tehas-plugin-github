@@ -100,7 +100,7 @@ fn a_step_stops_at_its_first_part_refused() {
 /// of the realm its handle writes.
 #[test]
 fn a_named_instance_meters_writes_on_the_writes_pool() {
-    name_the_instance();
+    name_the_project();
     let handle = TicketWrites {
         reports: RefCell::default(),
         by: Some(wit_site::Actor::Given("someone".to_string())),

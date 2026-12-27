@@ -9,7 +9,7 @@ use super::*;
 /// by, two calls and two points, with no line of the read pools.
 #[test]
 fn a_write_handle_reads_on_its_own_writes_line() {
-    name_the_instance();
+    name_the_project();
     let handle = CodeHostWrites {
         reports: RefCell::default(),
         by: Some(wit_site::Actor::Given("someone".to_string())),

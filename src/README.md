@@ -30,22 +30,11 @@ over them, is gone: nothing here called it, and the factory's own copy
 is deleted too (tehas-factory#3327).
 The served reads of the caller work (tehas-factory#3325) answer over
 `transport::Transport`; the readers of their answers return the same
-way. What answers today, in plain words: the two rest reads (a
-ticket's comment page and the release list), the viewer, the code
-host's branch, tags, a branch's checks of one check name, change
-files, changes page and change timeline, the ticket realm's twelve
-reads (history, blockers, parts, the recent list and the search,
-closed since, kinds, marks, list, count, the aliased closers and the
-batch digests), the blueprint realm's search and its body edits, and
-the board's queue page, aliased blockers and open changes: twenty nine
-registrations in all, each answering whole or refusing, nothing made
-up. World 3.1.0 added three: the names of the labels, since when a
-ticket is a part of its parent, and several tickets in one call. The
-edits of a note or a comment, the checks at a commit, the
-facts and the recent tags answer `Refused(Unsupported)` until the
-factory's documents can answer them whole. The component built from
-here, `dist/wasm/adapter.wasm`, has the world's four
-imports, `outcome`, `http`, `log` and `blobs`, its two exports, `site`
+way. What answers today: every read the world names, each whole or
+refused, nothing made up. `SERVED_READS` in `adapter_export.rs` names
+each with the operation it asks, and `tests/replay/NOT_SERVED.md` names
+the filters and asks that are refused. The component built from here,
+`dist/wasm/adapter.wasm`, has the world's four imports, `outcome`, `http`, `log` and `blobs`, its two exports, `site`
 and `credential`, and no wasi, as `wasm-tools component wit` reads them
 back.
 

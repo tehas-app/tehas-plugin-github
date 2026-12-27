@@ -664,7 +664,7 @@ fn not_served() -> Vec<(String, String, String)> {
 /// reason, and an issue: a factory or a plugin issue in full, by its
 /// repository and number. Every cursor page it names
 /// (tehas-app/tehas-factory#4607) is a recording here, and no exchange
-/// names one: the host fills no cursor, so no second page is replayed.
+/// names one.
 #[test]
 fn what_is_not_served_names_a_reason_and_an_issue() {
     let rows = not_served();

@@ -93,7 +93,7 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::outcome_to_world;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::foreign_text;
-use crate::routes::{self, Call, Kind, Mapping};
+use crate::routes::{self, no_words, Call, Kind, Mapping};
 use crate::status;
 use crate::transport::{self, Transport};
 use crate::writes_change::{self, head_call, here_of, read_pull, Here};
@@ -184,7 +184,7 @@ pub fn propose<T: Transport, F: Files>(
         // The reads first: the repository, the branch's open changes,
         // the branch, and the commits past `base` when a `same-shape`
         // takeover may need them.
-        let (here, default) = match bump.read(REPOSITORY, &plain_call(), |_, _, b| {
+        let (here, default) = match bump.read(REPOSITORY, &no_words(), |_, _, b| {
             Ok((here_of(b)?, default_of(b)?))
         }) {
             Ok(read) => read,
@@ -1043,17 +1043,6 @@ fn ref_call(branch: &str) -> Call {
 fn compare_call(base: &str, head: &str) -> Call {
     Call {
         arguments: vec![("range".to_string(), format!("{base}...{head}"))],
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
-/// A read with no word of the caller's.
-fn plain_call() -> Call {
-    Call {
-        arguments: Vec::new(),
         query: Vec::new(),
         variables: Vec::new(),
         body: None,

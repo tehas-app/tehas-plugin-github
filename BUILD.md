@@ -194,42 +194,24 @@ rule, and reads the `dist/` that `bin/build` wrote when there is one.
 
 ## What the component answers today
 
-The five read realms open their handles at the opening, identity,
-tickets, the code host, the blueprints and the board, and reads on a
-handle answer through the one funnel. The reads that answer are the two
-rest reads the committed mapping holds, `tickets.notes` and
-`code_host.releases`, and thirty one graphql reads through the persisted
+The read realms open their handles at the opening, identity, tickets,
+the code host, the blueprints and the board, and reads on a handle
+answer through the one funnel. The `methods` map of `src/routes.json`
+names every method that asks the site and what it may ask, and
+`SERVED_READS` in `src/adapter_export.rs` holds the rows of the reads,
+each with the operation it asks, a rest route or one of the persisted
 operations (registered with the caller work,
 tehas-app/tehas-factory#3325, and the reader rounds since, realm by
-realm): the identity viewer `Viewer`; the ten code host reads `Branch`,
-`OneTag`, `Tags` (whole), `BranchChecks` (of a branch), `BoardMoreFiles`
-(a change's files), the changes the filter takes on `PullsList`, on
-`PullsListViewer` (of the handle's own author) and on `PullsByNumber`
-and `PullsByNumberViewer` (of numbers), the author, closing blueprints
-and times filtered by the component from a whole page alone, and
-`PullEvents` (a change's timeline); the twelve ticket reads
-`IssueEvents`, `IssueBlockersCounted`, `IssuePartsCounted`, `SearchIssues` (the recent
-list and the search), `ClosedSince`, `IssueTypes`, `LabelsWithIds`,
-`IssueList`, `SearchCount` and `IssuesWithClosers` (the aliased closers
-and the batch digests); the four blueprint reads, the search on
-`SearchIssues` and the body edits on `BodiesHistory`; and the four board
-reads `OpenWorkCounted` (the queue page), `ItemsWithState` (the aliased
-blockers), `BoardPulls` (the open changes, and their siblings from a
-whole list alone) and `BoardPullsFiles` (the open changes with each
-one's files). World 3.1.0 added three: `PartsSince` (since when each of
-ten tickets is a part of its parent), `WorkItemsCounted` (three tickets whole
-in one question) and the names of the labels, on `LabelsWithIds`. A ticket's
-move into the project is a kind of its history too, on documents of their
-own (`IssueEventsMoved`, `IssueEventsLastMoved` and four of the open
-work), asked only where the caller names that kind. Six reads that registered before answer
-`Refused(Unsupported)` until the factory's documents can answer them
-whole: the edits of a note and of a comment, one and several (the
-documents that asked these edits by the comments' global node ids have
-left the list; the list's edit document now asks an issue or a change by
-number and is not yet wired into these reads), the checks at a commit
-(`BranchChecks` asks a ref by name and requires a check name), the facts
-(`Repository` selects the id and the name alone) and the recent tags
-(`Tags` lists refs by name, not by time).
+realm). Of these the edits of a note are read by the number of the issue
+it stands on, page by page (`IssueCommentEdits`), the checks at a commit
+and the facts over the rest API (`commits.check_runs`,
+`commits.statuses` and `repos.get`), and the recent tags by
+`TagsByTime`. A ticket's move into the project is a
+kind of its history too, on documents of their own (`IssueEventsMoved`,
+`IssueEventsLastMoved` and those of the open work whose names hold
+`Moved`), asked only where the caller names that kind. Every method of the world's read realms that asks the site
+has its rows; `tests/replay/NOT_SERVED.md` names the filters and asks
+that one of them refuses.
 
 Each entry names its route in `routes.json`, its instance words the host
 fills, its listed query keys and the caller's arguments, the request is
@@ -296,11 +278,12 @@ law reads a sent `$types`. An operation the corpus does not hold builds
 nothing, before any request. Every operation outside them, read or
 write, arrives as the ports' `Refused(Unsupported)`, and words a request
 cannot be built from never reach the host: fail closed, never sent. The
-three web words (`cite`, `link`, `new_ticket_link`) are not calls and
-answer as unwired: an empty cite, no link, and for the new ticket link a
-reserved link (`https://adapter.invalid/`, RFC 6761) that keeps the web
-link rule and opens nothing, answered because the component knows no
-owner or name to build the site's page from.
+three web words (`cite`, `link`, `new_ticket_link`) are not calls: they
+are built from the owner and the name the host gives
+(`src/web_words.rs`). Until it has named them, they answer an empty
+cite, no link, and for the new ticket link a reserved link
+(`https://adapter.invalid/`, RFC 6761) that keeps the web link rule and
+opens nothing.
 
 The `runs` handle opens and answers its two reads
 (`src/reads_runs.rs`): the newest runs a filter takes, and one run by

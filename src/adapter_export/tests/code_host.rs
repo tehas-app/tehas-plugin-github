@@ -873,7 +873,7 @@ fn a_repository() -> serde_json::Value {
 /// recording, one way on at a time).
 #[test]
 fn the_merge_ways_are_the_projects_settings() {
-    name_the_instance();
+    name_the_project();
     let read = |body: &serde_json::Value| {
         let (got, asked) = through(
             vec![answered(200, &[], body.to_string().as_bytes())],
@@ -909,7 +909,7 @@ fn the_merge_ways_are_never_guessed() {
     assert!(refused_unasked(|| unnamed.merge_ways()));
     assert_eq!(GuestCodeHost::take_reports(&unnamed).len(), 1);
 
-    name_the_instance();
+    name_the_project();
     let refusal = |body: &serde_json::Value| {
         let host = CodeHost::default();
         let (got, asked) = through(

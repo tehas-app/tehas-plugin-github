@@ -1066,6 +1066,26 @@ pub struct Call {
     pub trigger: Option<(String, u16)>,
 }
 
+/// The call with no word of the caller's: the host fills every word its
+/// route has.
+pub fn no_words() -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The call with the caller's `arguments` alone.
+pub fn plain_call(arguments: Vec<(String, String)>) -> Call {
+    Call {
+        arguments,
+        ..no_words()
+    }
+}
+
 /// The word `name` of a list of pairs.
 fn word<'a>(list: &'a [(String, String)], name: &str) -> Option<&'a str> {
     list.iter()

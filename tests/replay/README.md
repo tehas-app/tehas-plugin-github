@@ -83,11 +83,10 @@ every exchange, marked or not, and the key is the same for both.
 
 ## Not served
 
-`NOT_SERVED.md` names every port method, filter, ask, sample and request
-the component does not serve at this release, each with its reason and
-its issue, the cursor pages among them: a page past the first is never
-an exchange, since the host fills no cursor. A graphql request one of
-the plugin's own laws asks that no recording of the document's shape
+`NOT_SERVED.md` names every port method, filter, ask and request the
+component does not serve at this release, each with its reason and its
+issue, the cursor pages among them: a page it names is no exchange. A
+graphql request one of the plugin's own laws asks that no recording of the document's shape
 answers is a row of its own section, named by its instance and the body
 the host sends; the recorded transport answers it as the site not
 reached, and fails the law on any other request no exchange holds.
