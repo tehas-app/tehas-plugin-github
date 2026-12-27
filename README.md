@@ -1,6 +1,6 @@
-# tehas-plugin-github
+# GitHub Plugin (tehas-plugin-github)
 
-The GitHub adapter of tehas, delivered as a blessed adapter plugin
+GitHub Plugin: the GitHub adapter of tehas, delivered as a blessed adapter plugin
 (`kind: "adapter"`) that implements the `tehas:adapter@3.1.0` world: the
 one implementation of the GitHub port, called by the core on its own
 path.
