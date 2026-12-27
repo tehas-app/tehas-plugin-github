@@ -132,6 +132,35 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         )
     }
 
+    /// Not served yet: refused as unsupported before any request. Its
+    /// two GraphQL mutations take the change's node id, which the
+    /// factory's host cannot carry yet
+    /// (tehas-app/tehas-plugin-github#372).
+    fn set_draft(&self, _no: wit_site::ChangeNo, _draft: bool) -> Answer<()> {
+        Err(self.recorded(Self::PORT, Outcome::Refused(Refusal::Unsupported)))
+    }
+
+    /// The merge into the base named, with its subject. The base is held
+    /// by the read before it and goes in no request, so it is none of the
+    /// words a body may carry. Asked to drop the head, it answers the
+    /// branch that still stands, or may still stand.
+    fn merge_as(
+        &self,
+        no: wit_site::ChangeNo,
+        head: wit_site::CommitId,
+        base: wit_site::Branch,
+        how: wit_site::MergeHow,
+        subject: Option<String>,
+        drop_head: bool,
+    ) -> Answer<Option<wit_site::Branch>> {
+        let _call = in_call("code-host-writes.merge_as");
+        let mut given = vec![no.clone(), head.clone()];
+        given.extend(subject.clone());
+        self.wrote(routes::write_methods::CODE_HOST_MERGE_AS, given, |w| {
+            writes_change::merge_as(w, &no, &head, &base, how, subject.as_deref(), drop_head)
+        })
+    }
+
     /// `code_host_writes.propose`: the proposal `p` made whole by the
     /// realm module, on the write-capped path the module's other writes
     /// take: the words of the call, the proposal itself, the shell's

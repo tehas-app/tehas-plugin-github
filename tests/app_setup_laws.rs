@@ -44,10 +44,11 @@ const TAKEN_WORDS: [&str; 16] = [
 const SECRET_WORDS: [&str; 3] = ["token", "key", "client-secret"];
 
 /// The scope words a grant table may name.
-const SCOPES: [&str; 7] = [
+const SCOPES: [&str; 8] = [
     "full",
     "cycle",
     "cycle-merge",
+    "cycle-lend",
     "session",
     "read",
     "files",
@@ -531,7 +532,7 @@ fn the_full_scope_holds_statuses_at_read_and_every_other_scope() {
     for (scope, perms) in grants {
         let cap = match scope.as_str() {
             "read" | "files" => Some(0),
-            "session" | "agent" => Some(second),
+            "session" | "agent" | "cycle-lend" => Some(second),
             _ => None,
         };
         for (name, level) in perms.as_object().expect("permissions") {
@@ -551,6 +552,59 @@ fn the_full_scope_holds_statuses_at_read_and_every_other_scope() {
             assert!(
                 matches!((rank, held), (Some(a), Some(h)) if a <= h),
                 "scope {scope} holds {name} at {level}, which full does not"
+            );
+        }
+    }
+}
+
+/// The grant `cycle-lend`, for the host's own calls for a cycle: exactly
+/// six permissions, the same on both credential rows and on no other row,
+/// each one held by `full` at that level or higher, so an App set up as
+/// docs/app-setup.md says already holds it
+/// (tehas-app/tehas-plugin-github#371).
+#[test]
+fn the_lend_grant_is_exactly_six_permissions_within_full() {
+    let wanted = serde_json::json!({
+        "contents": "write",
+        "pull_requests": "write",
+        "actions": "read",
+        "checks": "read",
+        "issues": "read",
+        "statuses": "read",
+    });
+    let holding: Vec<Value> = rows()
+        .into_iter()
+        .filter(|r| r["grants"].get("cycle-lend").is_some())
+        .collect();
+    let paths: Vec<&str> = holding
+        .iter()
+        .map(|r| r["path"].as_str().expect("a path"))
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            "/repos/{owner}/{name}/installation",
+            "/app/installations/{grant}/access_tokens",
+        ],
+        "the two credential rows that hold grants name the lend, and no other"
+    );
+    for r in &holding {
+        let path = &r["path"];
+        assert_eq!(r["grants"]["cycle-lend"], wanted, "{path}");
+        let levels: Vec<String> = r["app"]["levels"]
+            .as_array()
+            .expect("levels")
+            .iter()
+            .map(|l| l.as_str().expect("a level word").to_string())
+            .collect();
+        for (name, level) in wanted.as_object().expect("permissions") {
+            let asked = level_rank(&levels, level.as_str().expect("a level word"));
+            let held = r["grants"]["full"][name]
+                .as_str()
+                .and_then(|l| level_rank(&levels, l));
+            assert!(
+                matches!((asked, held), (Some(a), Some(h)) if a <= h),
+                "{path}: full does not hold {name} at {level}"
             );
         }
     }
@@ -596,7 +650,9 @@ fn needs_names_the_three_writes_and_is_there_with_full_alone() {
         .expect("beside")
         .clone();
     for (scope, perms) in grants {
-        if scope == "full" {
+        // The ports let the lend read what needs does not name; its own
+        // law below holds it to its six permissions.
+        if scope == "full" || scope == "cycle-lend" {
             continue;
         }
         for (name, level) in perms.as_object().expect("permissions") {

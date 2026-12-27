@@ -32,18 +32,21 @@ import json
 import re
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src" / "operations.json"
 DIST = ROOT / "dist" / "operations.json"
 ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "tests" / "operations" / "PROVENANCE"
+RELEASED = ROOT / "tests" / "operations" / "released.json"
 CORPUS_MODULE = ROOT / "src" / "corpus.rs"
 MANIFEST = ROOT / "tehas-plugin.json"
 EXCHANGES = ROOT / "tests" / "replay" / "exchanges.json"
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+PRERELEASE = re.compile(r"\Av[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+\Z")
 ROW = re.compile(r"\A([a-z0-9.]+) = (.+)\Z")
 
 
@@ -86,6 +89,297 @@ class Provenance(unittest.TestCase):
             rows["operations.sha256"],
             "src/operations.json is not the recorded copy of the factory's corpus",
         )
+
+
+class Released(unittest.TestCase):
+    """A document keeps its name only with its text, and none leaves the
+    package. What takes the stored queries of another release, an industry or
+    a factory of an older one, knows each by its name and its sha256, so a
+    text that changes under a name it knows is refused there, and so is a
+    name that is gone; a new name is one it does not know."""
+
+    def test_a_document_of_a_release_keeps_its_text(self) -> None:
+        released = json.loads(RELEASED.read_text(encoding="utf-8"))
+        self.assertEqual(set(released), {"release", "operations", "prereleases"})
+        self.assertGreater(len(released["operations"]), 60)
+        now = {op["name"]: op["sha256"] for op in json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]}
+        for release, operations in [(released["release"], released["operations"]), *released["prereleases"].items()]:
+            missing = sorted(set(operations) - set(now))
+            self.assertEqual(missing, [], f"of {release} and not in the package: {missing}")
+            changed = sorted(name for name, sha256 in operations.items() if now[name] != sha256)
+            self.assertEqual(changed, [], f"changed since {release} under the same name: {changed}")
+
+    def test_a_prerelease_lists_what_it_brought_first(self) -> None:
+        # A prerelease is a package a host may run too. Its list holds the
+        # documents no list before it has, so each stands under the release
+        # that brought it; `operations` stays the last release's alone, which
+        # the component's own law of the added documents reads.
+        released = json.loads(RELEASED.read_text(encoding="utf-8"))
+        self.assertIn("v2.1.0-alpha.1", released["prereleases"])
+        before = set(released["operations"])
+        for release, operations in released["prereleases"].items():
+            self.assertRegex(release, PRERELEASE)
+            self.assertNotEqual(operations, {}, release)
+            self.assertEqual(before & set(operations), set(), release)
+            for name, sha256 in operations.items():
+                self.assertRegex(sha256, SHA256, f"{release}: {name}")
+            before |= set(operations)
+
+
+# What a twin that takes the page size, or a page after the first, has in
+# other words than its standing document, beside its name: each pair is that document's words and the
+# twin's, once in the text.
+_LIST = [
+    ("$after: String, ", "$after: String, $first: Int!, "),
+    ("pullRequests(first: 100, ", "pullRequests(first: $first, "),
+]
+# GitHub works these out for each pull request as it is asked.
+_LIGHT = [
+    ("mergeable mergeStateStatus ", ""),
+    ("additions deletions changedFiles ", ""),
+]
+_QUEUE = [
+    ("$cursor: String", "$cursor: String, $first: Int!, $notes: Int!"),
+    ("issues(states: [OPEN], first: 25, ", "issues(states: [OPEN], first: $first, "),
+    (
+        "comments { totalCount }",
+        "comments(last: $notes) { totalCount pageInfo { hasPreviousPage startCursor } nodes { "
+        "...on IssueComment { databaseId body author { __typename login ...on User { databaseId } "
+        "...on Bot { databaseId } } createdAt lastEditedAt editor { __typename login "
+        "...on User { databaseId } ...on Bot { databaseId } } } } }",
+    ),
+]
+TWINS: dict[str, tuple[str, list[tuple[str, str]]]] = {
+    "PullsListPage": ("PullsList", _LIST + _LIGHT),
+    "PullsListViewerPage": ("PullsListViewer", _LIST + _LIGHT),
+    "PullsListBodiesPage": ("PullsListBodies", _LIST),
+    "PullsListViewerBodiesPage": ("PullsListViewerBodies", _LIST),
+    "DeltaIssuesPage": (
+        "DeltaIssues",
+        [("$cursor: String, ", "$cursor: String, $first: Int!, "), ("issues(first: 100, ", "issues(first: $first, ")],
+    ),
+    "DeltaPullsOldestPage": (
+        "DeltaPullsOldest",
+        [
+            ("$cursor: String)", "$cursor: String, $first: Int!)"),
+            ("pullRequests(first: 100, ", "pullRequests(first: $first, "),
+        ],
+    ),
+    "BranchChecksPage": (
+        "BranchChecks",
+        [
+            ("$check: String!", "$check: String!, $after: String"),
+            (
+                "checkSuites(first: 100) { totalCount ",
+                "checkSuites(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } ",
+            ),
+        ],
+    ),
+    "SearchIssuesPage": (
+        "SearchIssues",
+        [
+            ("$first: Int!", "$cursor: String"),
+            ("first: $first) {", "first: 100, after: $cursor) {"),
+            ("pageInfo { hasNextPage }", "issueCount pageInfo { hasNextPage endCursor }"),
+        ],
+    ),
+    "OpenWorkNotes": ("OpenWork", _QUEUE),
+    "OpenWorkChangesNotes": ("OpenWorkChanges", _QUEUE),
+    "OpenWorkEventsNotes": ("OpenWorkEvents", _QUEUE),
+    "OpenWorkEventsChangesNotes": ("OpenWorkEventsChanges", _QUEUE),
+    "OpenWorkEventsNotesMoved": ("OpenWorkEventsMoved", _QUEUE),
+    "OpenWorkEventsChangesNotesMoved": ("OpenWorkEventsChangesMoved", _QUEUE),
+}
+# A document that asks alone what another asks of several.
+ALONE = {"PullByNumber": "PullsByNumberViewerBodies", "BodyHistory": "BodiesHistory"}
+
+
+class Counted(unittest.TestCase):
+    """GitHub leaves a blocker or a part of a repository the token may not see
+    out of the list and out of the list's count, and only the summary beside
+    the list counts it. The documents that end in Counted ask that summary;
+    each is the one without that end, which stays for the hosts that know
+    it."""
+
+    SUMMARIES = (
+        (" blockedBy(", " issueDependenciesSummary { blockedBy } blockedBy("),
+        (" subIssues(", " subIssuesSummary { total completed } subIssues("),
+    )
+
+    def setUp(self) -> None:
+        operations = json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]
+        self.texts: dict[str, str] = {op["name"]: op["text"] for op in operations}
+        mapping = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.routes = {r["operation"]: r for r in mapping["routes"]}
+        self.asked = {op for entry in mapping["methods"].values() for op in entry["operations"]}
+
+    def test_every_document_with_such_a_list_has_one_that_counts(self) -> None:
+        listing = {n for n, t in self.texts.items() if any(plain in t for plain, _ in self.SUMMARIES)}
+        counting = {n for n in listing if n.endswith("Counted")}
+        self.assertEqual({n.removesuffix("Counted") for n in counting}, listing - counting)
+        self.assertGreater(len(counting), 20)
+        for name in counting:
+            with self.subTest(name):
+                older = name.removesuffix("Counted")
+                want = self.texts[older].replace(f"query {older}(", f"query {name}(")
+                for plain, beside in self.SUMMARIES:
+                    want = want.replace(plain, beside)
+                self.assertEqual(self.texts[name], want)
+                route = {k: v for k, v in self.routes[name].items() if k != "operation"}
+                self.assertEqual(route, {k: v for k, v in self.routes[older].items() if k != "operation"})
+
+    def test_no_method_asks_the_list_without_the_count(self) -> None:
+        plain = {n.removesuffix("Counted") for n in self.texts if n.endswith("Counted")}
+        self.assertEqual(plain & self.asked, set())
+        self.assertEqual({f"{n}Counted" for n in plain} - self.asked, set())
+
+
+class Twins(unittest.TestCase):
+    """A question asked smaller asks the fields of the one it stands for:
+    what one leaves out would be missing from an answer with no word of it."""
+
+    def setUp(self) -> None:
+        operations = json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]
+        self.texts = {op["name"]: op["text"] for op in operations}
+
+    def test_a_twin_asks_what_its_standing_document_asks(self) -> None:
+        for twin, (standing, words) in TWINS.items():
+            with self.subTest(twin):
+                want = self.texts[standing].replace(f"query {standing}(", f"query {twin}(")
+                for old, new in words:
+                    self.assertEqual(want.count(old), 1, old)
+                    want = want.replace(old, new)
+                self.assertEqual(self.texts[twin], want)
+
+    def test_the_smaller_page_of_the_note_edits_asks_the_same(self) -> None:
+        # Its two sizes stand twice, under an issue and a pull request.
+        want = self.texts["IssueCommentEdits"]
+        for old, new, times in (
+            ("query IssueCommentEdits(", "query IssueCommentEditsPage(", 1),
+            ("$number: Int!, ", "$number: Int!, $first: Int!, $versions: Int!, ", 1),
+            (" comments(first: 100, ", " comments(first: $first, ", 2),
+            ("userContentEdits(first: 100)", "userContentEdits(first: $versions)", 2),
+        ):
+            self.assertEqual(want.count(old), times, old)
+            want = want.replace(old, new)
+        self.assertEqual(self.texts["IssueCommentEditsPage"], want)
+
+    def test_one_asked_alone_is_asked_what_several_are(self) -> None:
+        for alone, several in ALONE.items():
+            with self.subTest(alone):
+                text = self.texts[several]
+                start = text.index("s0: ")
+                first = text[start : text.index(" s1: ")]
+                first = first.replace("number: $n0", "number: $number").replace(" @include(if: $use0)", "")
+                # The host names the size of the histories; one alone is
+                # asked with the most a page holds.
+                first = first.replace("first: $first", "first: 100")
+                got = self.texts[alone]
+                self.assertEqual(got[got.index("s0: ") :], first + " } }")
+
+    def test_every_document_with_a_twin_is_held(self) -> None:
+        held = {*TWINS, *ALONE, "IssueCommentEditsPage"}
+        # One that ends in Counted is held to the one without (Counted).
+        texts = {name for name in self.texts if not name.endswith("Counted")}
+        queue = {name for name in texts if name.startswith("OpenWork")}
+        self.assertEqual({standing for standing, _ in TWINS.values()} & queue, queue - held)
+        paged = {name for name in texts if name.endswith("Page") or (name in queue and "Notes" in name)}
+        self.assertEqual(paged - held, set())
+
+
+# The most bytes the factory's host sends as the body of a stored
+# document, its text, its variables and the JSON around them:
+# `PERSISTED_BODY` of the factory's console/adapter/src/host/table.rs. The
+# host holds a document to it twice: when it loads the route table, with no
+# variables, and at each send, with them.
+PERSISTED_BODY = 20480
+
+# The longest a value of each type of a route may be, as it stands in the
+# body: the factory's console/ports/src/reach.rs bounds each. A text's bound
+# is in bytes, and the worst of them, a quote, takes two in JSON. The host
+# gives an owner and a project no bound but their route's type, 255; they are
+# counted at that, though GitHub's are shorter (39 and 100 characters).
+LONGEST = {
+    "bool": False,
+    "number": 9_999_999_999,
+    "cursor": '"' * 256,
+    "datetime": "2026-12-31T23:59:59Z",
+    "label": "x" * 50,
+}
+TEXT = re.compile(r"text\(([0-9]+)\)\Z")
+LIST = re.compile(r"list\((.+)\)\Z")
+
+# The words of a list whose route names no rows for them: the states GitHub
+# has for a pull request, the longer of its two lists of states.
+STATES = ["OPEN", "CLOSED", "MERGED"]
+
+# Nothing bounds how many labels a list of pull requests is asked for: the
+# caller's filter names them. This many of the longest are counted. The
+# host always sends `labels`, null where the filter names none.
+LABELS = 20
+
+
+def longest(variable: dict[str, Any]) -> object:
+    """The longest value the route lets `variable` have. An optional one
+    is given: left out or null it is shorter."""
+    ty = variable["ty"].removesuffix("?")
+    if ty in LONGEST:
+        return LONGEST[ty]
+    text = TEXT.match(ty)
+    if text is not None:
+        return '"' * int(text[1])
+    each = LIST.match(ty)
+    assert each is not None, f"{variable}: a type of no known length"
+    if "words" in variable:
+        return [row["word"] for row in variable["words"]]
+    if variable["name"] == "states":
+        return STATES
+    assert variable["name"] == "labels", f"{variable}: a list of no known length"
+    return [longest({"ty": each[1]})] * LABELS
+
+
+def body_of(operation: dict[str, str], variables: dict[str, object]) -> int:
+    """The bytes of the request the host sends for `operation`."""
+    sent = {
+        "operationName": operation["name"],
+        "query": operation["text"],
+        "variables": variables,
+    }
+    return len(json.dumps(sent, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
+def bodies() -> list[tuple[str, int, int]]:
+    """Each document with the bytes of its text and of the greatest body
+    it is sent in, the greatest first."""
+    routes = {
+        route["operation"]: {v["name"]: longest(v) for v in route.get("variables", [])}
+        for route in json.loads(ROUTES.read_text(encoding="utf-8"))["routes"]
+        if route["kind"] == "graphql"
+    }
+    documents = json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]
+    rows = [
+        (op["name"], len(op["text"].encode("utf-8")), body_of(op, routes[op["name"]]))
+        for op in documents
+    ]
+    return sorted(rows, key=lambda row: -row[2])
+
+
+class Size(unittest.TestCase):
+    """The host sends every document, whatever is asked with it."""
+
+    def test_the_greatest_body_of_each_document_is_under_the_hosts_cap(self) -> None:
+        over = [
+            f"{name}: a text of {text} bytes is sent in {body}, {body - PERSISTED_BODY} too many"
+            for name, text, body in bodies()
+            if body > PERSISTED_BODY
+        ]
+        self.assertEqual(over, [])
+
+    def test_a_body_is_counted_as_it_is_sent(self) -> None:
+        # The quotes of a text and of a value take two bytes each.
+        operation = {"name": "One", "text": 'query One { a(b: "c") }'}
+        sent = r'{"operationName":"One","query":"query One { a(b: \"c\") }","variables":{"n":1,"q":"\""}}'
+        self.assertEqual(body_of(operation, {"n": 1, "q": '"'}), len(sent))
 
 
 class Shape(unittest.TestCase):
@@ -145,6 +439,11 @@ class Standing(unittest.TestCase):
         "OpenWorkChangesNotes",
         "OpenWorkEventsNotes",
         "OpenWorkEventsChangesNotes",
+        "OpenWorkEventsMoved",
+        "OpenWorkEventsChangesMoved",
+        "OpenWorkEventsNotesMoved",
+        "OpenWorkEventsChangesNotesMoved",
+        "WorkItems",
         "BoardClosed",
         "BoardClosedClosers",
         "BoardTarget",
@@ -166,6 +465,7 @@ class Standing(unittest.TestCase):
         "PullsListViewerBodiesPage",
         "PullsListViewerPage",
         "DeltaPullsOldest",
+        "DeltaPullsOldestPage",
     }
 
     # The standing ask of the factory's shape: the author with its
@@ -190,7 +490,8 @@ class Standing(unittest.TestCase):
         self.assertEqual(missing, [], f"digest documents without the standing ask: {missing}")
 
     def test_only_the_digest_documents_and_the_pulls_ask_it(self) -> None:
-        asking = {n for n, t in self.by_name.items() if "authorAssociation" in t}
+        # One that ends in Counted asks what the one without asks (Counted).
+        asking = {n.removesuffix("Counted") for n, t in self.by_name.items() if "authorAssociation" in t}
         self.assertEqual(asking, self.DIGEST_FILLING | self.PULLS, "the asking set moved")
 
 

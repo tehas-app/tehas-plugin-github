@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "DeltaIssues",
+      "DeltaIssuesCounted",
+      "DeltaIssuesPageCounted",
       "deltas.comments",
       "issues.get"
     ]
@@ -14,7 +15,7 @@
     {
       "port": "blueprints",
       "method": "delta",
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "order": 27
     },
     {
@@ -28,6 +29,12 @@
         "this pass read did not carry it: the standing rows of the",
         "blueprint read answer the probe itself."
       ]
+    },
+    {
+      "port": "blueprints",
+      "method": "delta-page",
+      "operation": "DeltaIssuesPageCounted",
+      "order": 476
     }
   ]
 }

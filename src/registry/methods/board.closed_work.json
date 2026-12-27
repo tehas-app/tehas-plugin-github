@@ -5,8 +5,11 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "BoardClosed",
-      "BoardClosedClosers",
+      "BoardClosedCounted",
+      "BoardClosedClosersCounted",
+      "OpenPulls",
+      "TicketClosers",
+      "PullByNumber",
       "ChangeCloses"
     ]
   },
@@ -14,7 +17,7 @@
     {
       "port": "board",
       "method": "closed-work",
-      "operation": "BoardClosed",
+      "operation": "BoardClosedCounted",
       "order": 310,
       "comment": [
         "The board realm: the closed queue page and its closers twin,",
@@ -25,7 +28,7 @@
     {
       "port": "board",
       "method": "closed-work-closers",
-      "operation": "BoardClosedClosers",
+      "operation": "BoardClosedClosersCounted",
       "order": 320
     }
   ]

@@ -1,5 +1,4 @@
 use super::*;
-use crate::reads_rest::issue::Ask;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -403,8 +402,9 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// site (10.2). The reads on it answer through the funnel, and the
     /// gates keep the ports' `Refused(Unsupported)` over what is not
     /// served.
-    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
         Ok(wit_site::CodeHost::new(CodeHost {
+            by: Some(by),
             caller: Some(caller),
             ..Default::default()
         }))
@@ -425,6 +425,11 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// The item's page, as the tickets resource's `link` answers it.
     fn link(&self, what: wit_site::Cite) -> Option<wit_site::WebLink> {
         instance().and_then(|words| crate::web_words::link(&words, &what))
+    }
+
+    /// What this handle's reads do not tell ([`untold`]), with no request.
+    fn untold(&self) -> Vec<wit_site::Untold> {
+        untold(self.by.as_ref())
     }
 
     /// The repository's rest read, its six words whole
@@ -857,12 +862,12 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// page read answers it whole: a page that says more follows
     /// carries the cursor to read on from, a last page gives the count
     /// its nodes give, and what it cannot say is its own word, nothing
-    /// half read. Above the answered page the ports' rule (tehas
-    /// Decided 128): the timed tags keep the document's order — its
-    /// time ordering is what answers the newest made first —, the
-    /// untimed follow after them, each group keeping its order within
-    /// itself, the list cut to the first asked, and `more` the page
-    /// info's own word, never a guess. Before any request: a `first`
+    /// half read. The document asks for the tags by the date of the
+    /// commit each names, newest first, which is the ports' order: the
+    /// page's order is kept as it comes, a tag with no time of its own
+    /// where its commit puts it. The list is cut to the first asked, and
+    /// `more` says that a tag was left out, by the page or by that cut.
+    /// Before any request: a `first`
     /// of 0 asks none, which is no ask the port has, the ports'
     /// `Refused(Invalid)`, recorded, with nothing asked.
     fn recent_tags(&self, first: u32) -> Answer<wit_site::TookTag> {
@@ -873,15 +878,10 @@ impl wit_site::GuestCodeHost for CodeHost {
             Ok(())
         };
         checked_on(self, "code_host", check)?;
-        let took = self.read_words("code_host", "recent-tags", no_words(), read_recent_tags)?;
-        let (mut items, untimed): (Vec<wit_site::Tag>, Vec<wit_site::Tag>) =
-            took.items.into_iter().partition(|tag| tag.at.is_some());
-        items.extend(untimed);
-        items.truncate(first as usize);
-        Ok(wit_site::TookTag {
-            items,
-            more: took.more,
-        })
+        let mut took = self.read_words("code_host", "recent-tags", no_words(), read_recent_tags)?;
+        took.more |= took.items.len() > first as usize;
+        took.items.truncate(first as usize);
+        Ok(took)
     }
 
     /// A served persisted read: the body names `OneTag` and gives no
@@ -1000,7 +1000,12 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// moves past it (tehas-factory#5006). A cursor this module did not
     /// write is the ports' `Refused(Invalid)`, recorded, before any
     /// request; past the pages one list may read in a pass the read
-    /// answers what it has, with `more`, never the cut. With no naming
+    /// answers what it has, with `more`. A change not whole is made whole
+    /// on the way, and the read ends before one that is not
+    /// ([`change_links::InOrder`]): it is the cut only where such a change
+    /// is the first and nothing else can be given. One too large to be read
+    /// whole is passed by the cursor and given to no one, the comments on it
+    /// are given, and the log names it. With no naming
     /// the read answers the ports' `Refused(Unsupported)` before any
     /// ask: whose items the comments stand on is a word of the named
     /// project.
@@ -1013,27 +1018,19 @@ impl wit_site::GuestCodeHost for CodeHost {
         let Some(words) = instance() else {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         };
-        let mut asker = self.links_asker();
-        let mut host = |operation: &str, call: Call| {
-            let (route, call) = super::tickets::delta_words(operation, call);
-            asker.ask(&route, call)
+        let mut host = Worded {
+            words: super::tickets::delta_words,
+            asker: self.links_asker(),
         };
-        let mut host = change_links::Counting::of(&mut host);
-        let mut delta = crate::reads_delta::changes(&mut host, &words, from.as_deref(), bound)
-            .map_err(|outcome| self.recorded("code_host", outcome))?;
-        let comments: usize = delta
-            .comments
-            .iter()
-            .map(|(_, comment)| held(comment))
-            .sum();
-        let room = room_beside(&delta.changes).saturating_sub(comments);
-        let read = of_list(host.asked, room);
-        list_settled(&mut host, delta.changes.iter_mut().collect(), read)
-            .map_err(|outcome| self.recorded("code_host", outcome))?;
-        // A change left out is passed by the cursor and given to no one;
-        // the comments on it are given.
-        delta.changes.retain(|change| !change_links::marked(change));
-        Ok(delta)
+        let mut told = None;
+        let got = learning(|learnt| {
+            let from = from.as_deref();
+            crate::reads_delta::changes(&mut host, learnt, &words, from, bound, &mut told)
+        });
+        if let Some(line) = &told {
+            crate::wit_shell::tell(line);
+        }
+        got.map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A sink: the component answers the request that fetches the
@@ -1115,6 +1112,55 @@ impl wit_site::GuestCodeHost for CodeHost {
         };
         routes::request(mapping, &operation, &call)
             .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
+    }
+
+    /// A sink, like [`archive`](wit_site::GuestCodeHost::archive): the
+    /// change's number and the limit ([`diff_limit`]) are checked before
+    /// any request, the ports' `Refused(Invalid)`, and nothing is asked
+    /// of the site. The answer is the request of the pull request's own
+    /// path, on the diff's row: the host sends it with that row's
+    /// `accept`, under the credential of the call (the factory's, or a
+    /// person's own token where the call is that person's), and streams a
+    /// 200 alone, so GitHub's 406 for a diff past its own bounds writes
+    /// nothing and is never a short diff.
+    fn diff(&self, no: wit_site::ChangeNo, limit: String) -> Answer<wit_site::Outbound> {
+        let _call = in_call("code-host.diff");
+        let Serving::Ask { mapping, operation } = serving("code_host", "diff") else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let number = self.asked_number("code_host", Some(no.as_str()))?;
+        let check = if number == 0 {
+            Err(Refusal::Invalid)
+        } else {
+            diff_limit(&limit)
+        };
+        checked_on(self, "code_host", check)?;
+        let call = Call {
+            arguments: vec![("number".to_string(), number.to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        routes::request(mapping, &operation, &call)
+            .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
+    }
+
+    /// The ways the project's settings let a change merge, off the
+    /// repository's rest read (`reads_rest::issue::merge_ways`), held to
+    /// the project the host named. With no naming the read answers the
+    /// ports' `Refused(Unsupported)` before any ask, as the delta does.
+    fn merge_ways(&self) -> Answer<wit_site::MergeWays> {
+        let _call = in_call("code-host.merge_ways");
+        let Some(project) = instance() else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_rest::issue::merge_ways(&mut host, &project)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// The https clone link the repository's rest read gives

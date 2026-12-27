@@ -1,0 +1,39 @@
+{
+  "operation": "TicketClosers",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "number",
+      "ty": "number",
+      "source": "adapter"
+    },
+    {
+      "name": "after",
+      "ty": "cursor",
+      "source": "adapter"
+    },
+    {
+      "name": "every",
+      "ty": "bool",
+      "source": "adapter"
+    }
+  ],
+  "order": 674
+}

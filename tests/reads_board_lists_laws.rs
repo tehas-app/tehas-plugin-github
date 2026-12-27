@@ -14,6 +14,8 @@
 //! with nothing. The world's records answer `Debug`
 //! and not `PartialEq`, so a whole value is held by its fields.
 
+mod mapping_text;
+
 use std::collections::{BTreeMap, VecDeque};
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
@@ -23,6 +25,7 @@ use github_adapter::reads_board_lists::{
 };
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::{self, Call};
+use mapping_text::with_source;
 use serde_json::{json, Value};
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -126,20 +129,25 @@ const BEFORE_CLOSE: i64 = 1_795_111_200;
 const CURSOR: &str = "Y3Vyc29yLTEw";
 
 /// The recordings: one page of each shape the laws read.
-const AT_STAMP: &[u8] = include_bytes!("recorded/reads_board_lists/closed-at-stamp.json");
-const KEEP_PAGE_1: &[u8] = include_bytes!("recorded/reads_board_lists/closed-keep-page-1.json");
-const KEEP_PAGE_2: &[u8] = include_bytes!("recorded/reads_board_lists/closed-keep-page-2.json");
-const MANY: &[u8] = include_bytes!("recorded/reads_board_lists/closed-many.json");
+const AT_STAMP: &[u8] = include_bytes!("recorded/counted/reads_board_lists/closed-at-stamp.json");
+const KEEP_PAGE_1: &[u8] =
+    include_bytes!("recorded/counted/reads_board_lists/closed-keep-page-1.json");
+const KEEP_PAGE_2: &[u8] =
+    include_bytes!("recorded/counted/reads_board_lists/closed-keep-page-2.json");
+const MANY: &[u8] = include_bytes!("recorded/counted/reads_board_lists/closed-many.json");
 const FOREIGN_CURSOR: &[u8] =
-    include_bytes!("recorded/reads_board_lists/closed-foreign-cursor.json");
-const OPEN_ROW: &[u8] = include_bytes!("recorded/reads_board_lists/closed-open-row.json");
+    include_bytes!("recorded/counted/reads_board_lists/closed-foreign-cursor.json");
+const OPEN_ROW: &[u8] = include_bytes!("recorded/counted/reads_board_lists/closed-open-row.json");
 const STRANGE_CLOSED: &[u8] =
-    include_bytes!("recorded/reads_board_lists/closed-strange-state.json");
-const CLOSED_CLOSERS: &[u8] = include_bytes!("recorded/reads_board_lists/closed-closers.json");
-const EVERY_STATE: &[u8] = include_bytes!("recorded/reads_board_lists/target-every-state.json");
+    include_bytes!("recorded/counted/reads_board_lists/closed-strange-state.json");
+const CLOSED_CLOSERS: &[u8] =
+    include_bytes!("recorded/counted/reads_board_lists/closed-closers.json");
+const EVERY_STATE: &[u8] =
+    include_bytes!("recorded/counted/reads_board_lists/target-every-state.json");
 const STRANGE_TARGET: &[u8] =
-    include_bytes!("recorded/reads_board_lists/target-strange-state.json");
-const TARGET_CLOSERS: &[u8] = include_bytes!("recorded/reads_board_lists/target-closers.json");
+    include_bytes!("recorded/counted/reads_board_lists/target-strange-state.json");
+const TARGET_CLOSERS: &[u8] =
+    include_bytes!("recorded/counted/reads_board_lists/target-closers.json");
 const ERRORS: &[u8] = include_bytes!("recorded/reads_board_lists/errors.json");
 
 /// The numbers of the list, in order, each with the word of its entry:
@@ -199,8 +207,8 @@ fn closed_row(number: u64) -> Value {
         "parent": null,
         "comments": {"totalCount": 0},
         "assignees": {"totalCount": 0, "nodes": []},
-        "blockedBy": {"totalCount": 0, "nodes": []},
-        "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "issueDependenciesSummary": {"blockedBy": 0}, "blockedBy": {"totalCount": 0, "nodes": []},
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
         "mentions": {"totalCount": 0, "nodes": []},
     })
 }
@@ -559,8 +567,8 @@ fn a_list_past_the_page_cap_is_cut() {
                     "parent": null,
                     "comments": {"totalCount": 0},
                     "assignees": {"totalCount": 0, "nodes": []},
-                    "blockedBy": {"totalCount": 0, "nodes": []},
-                    "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+                    "issueDependenciesSummary": {"blockedBy": 0}, "blockedBy": {"totalCount": 0, "nodes": []},
+                    "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
                     "mentions": {"totalCount": 0, "nodes": []},
                 })
             })
@@ -753,27 +761,6 @@ fn named(variables: &[(&str, &str)]) -> Call {
         body: None,
         trigger: None,
     }
-}
-
-/// The committed text of the mapping with one variable's source word
-/// changed on one route.
-fn with_source(operation: &str, name: &str, source: &str) -> String {
-    let mut text: Value =
-        serde_json::from_str(include_str!("../src/routes.json")).expect("the mapping is json");
-    let route = text["routes"]
-        .as_array_mut()
-        .expect("the routes")
-        .iter_mut()
-        .find(|r| r["operation"] == operation)
-        .expect("the route");
-    let variable = route["variables"]
-        .as_array_mut()
-        .expect("the variables")
-        .iter_mut()
-        .find(|v| v["name"] == name)
-        .expect("the variable");
-    variable["source"] = Value::String(source.to_string());
-    text.to_string()
 }
 
 /// The ruled standing of the four documents' words, read from the

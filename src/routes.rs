@@ -380,6 +380,11 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
             }
             Ok(())
         }
+        // The host reads the two words, lower case, and sends the truth.
+        "bool" => match value {
+            "true" | "false" => Ok(()),
+            _ => bad("a bool is true or false"),
+        },
         "head" => bad("head is the host's to build"),
         "search" => bad("the search composite with its closed qualifiers is the host's"),
         other => {
@@ -995,6 +1000,8 @@ pub mod write_methods {
     pub const CODE_HOST_CLOSE_CHANGE: &str = "code-host-writes.close_change";
     /// `code_host_writes.merge`.
     pub const CODE_HOST_MERGE: &str = "code-host-writes.merge";
+    /// `code_host_writes.merge-as`.
+    pub const CODE_HOST_MERGE_AS: &str = "code-host-writes.merge_as";
     /// `code_host_writes.tag`.
     pub const CODE_HOST_TAG: &str = "code-host-writes.tag";
 }
@@ -1002,7 +1009,7 @@ pub mod write_methods {
 /// The one list of [`write_methods`]: the write methods the export
 /// calls, each name once. The law `the_write_methods_are_the_entries_of_writes`
 /// in `tests/methods_laws.rs` holds it to the `methods` map both ways.
-pub const WRITE_METHODS: [&str; 32] = [
+pub const WRITE_METHODS: [&str; 33] = [
     write_methods::TICKET_APPLY,
     write_methods::TICKET_MARK,
     write_methods::TICKET_UNMARK,
@@ -1034,6 +1041,7 @@ pub const WRITE_METHODS: [&str; 32] = [
     write_methods::CODE_HOST_EDIT_CHANGE,
     write_methods::CODE_HOST_CLOSE_CHANGE,
     write_methods::CODE_HOST_MERGE,
+    write_methods::CODE_HOST_MERGE_AS,
     write_methods::CODE_HOST_TAG,
 ];
 
@@ -1056,6 +1064,26 @@ pub struct Call {
     pub variables: Vec<(String, String)>,
     pub body: Option<Vec<u8>>,
     pub trigger: Option<(String, u16)>,
+}
+
+/// The call with no word of the caller's: the host fills every word its
+/// route has.
+pub fn no_words() -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The call with the caller's `arguments` alone.
+pub fn plain_call(arguments: Vec<(String, String)>) -> Call {
+    Call {
+        arguments,
+        ..no_words()
+    }
 }
 
 /// The word `name` of a list of pairs.
@@ -2611,6 +2639,45 @@ mod tests {
         assert!(load(&text("q", "sha")).is_err(), "a sha is no plain value");
     }
 
+    /// A bool is one of its two words, spelled as the host reads them.
+    #[test]
+    fn a_bool_is_one_of_two_words() {
+        assert!(check_value("bool", "true").is_ok());
+        assert!(check_value("bool", "false").is_ok());
+        for word in ["", "TRUE", "yes", "1", " true", "null"] {
+            assert!(check_value("bool", word).is_err(), "{word:?} is no bool");
+        }
+    }
+
+    /// Whether a ticket's own changes count those closed without a merge is a
+    /// bool of the adapter's: the document takes no other value for it, and
+    /// a document without the name refuses it. A bool that the host fills is
+    /// no word of the adapter.
+    #[test]
+    fn every_is_a_bool_of_the_changes_of_one_ticket_alone() {
+        let mapping = committed();
+        let build = |operation: &str, value: &str| {
+            let call = Call {
+                variables: pairs(&[("every", value)]),
+                ..call(&[], &[])
+            };
+            request(&mapping, operation, &call)
+        };
+        let filled = Call {
+            variables: pairs(&[("use0", "true")]),
+            ..call(&[], &[])
+        };
+        let why = request(&mapping, "IssuesWithClosers", &filled).expect_err("the host's");
+        assert!(why.contains("the host fills"), "{why}");
+        for word in ["true", "false"] {
+            assert!(build("TicketClosers", word).is_ok());
+            assert!(build("ChangeCloses", word).is_err());
+        }
+        for word in ["", "1", "TRUE", "null", "\"true\""] {
+            assert!(build("TicketClosers", word).is_err(), "{word}");
+        }
+    }
+
     /// A cursor is one to two hundred fifty-six of the page mark's
     /// characters, and nothing else.
     #[test]
@@ -2716,11 +2783,7 @@ mod tests {
         // reason: the host fills these words at the last trusted hop
         // and no sink ever asks them, so no arm is owed and none is
         // silently admitted by this law.
-        const EXCEPTIONS: [(&str, &str); 8] = [
-            (
-                "bool",
-                "the host fills the use words of a persisted operation",
-            ),
+        const EXCEPTIONS: [(&str, &str); 7] = [
             ("client", "the host fills the credential's client words"),
             ("code", "the host fills the sign-in code at the callback"),
             ("link", "the host fills the callback address"),

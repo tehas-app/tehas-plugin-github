@@ -1,0 +1,23 @@
+{
+  "name": "code-host.merge_ways",
+  "order": 720,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "merge-ways",
+      "operation": "repos.get",
+      "order": 790,
+      "comment": [
+        "The ways the project's settings let a change merge, three words",
+        "of the repository's own read."
+      ]
+    }
+  ]
+}

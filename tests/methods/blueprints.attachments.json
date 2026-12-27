@@ -2,7 +2,7 @@
   "name": "blueprints.attachments",
   "reads": [
     "issues.get",
-    "BodyEdit"
+    "IssueText"
   ],
   "entry_rows": [
     "blueprints.attachments",

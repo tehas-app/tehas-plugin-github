@@ -2,10 +2,10 @@
   "name": "tickets.ticket",
   "reads": [
     "issues.get",
-    "IssueFirst",
-    "IssueFirstWhole",
+    "IssueFirstCounted",
+    "IssueFirstWholeCounted",
     "IssueEvents",
-    "IssueFirstLast",
+    "IssueFirstLastCounted",
     "IssueEventsLast",
     "repos.get"
   ],

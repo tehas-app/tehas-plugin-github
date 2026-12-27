@@ -3,6 +3,7 @@
 use std::num::NonZeroU32;
 
 use super::faulty::{BlueprintsOp, Op};
+use super::part_links::told_blueprint;
 use super::site::{
     blueprint, comment, comments_of, edit_markers, first, matches, no_blueprint, revision, text_of,
     whole, whole_kept, writable, Ctx, Handle,
@@ -12,7 +13,7 @@ use super::tickets::{page, since};
 use crate::{
     Attachment, AttachmentId, Blueprint, BlueprintChange, BlueprintDelta, BlueprintHit,
     BlueprintNo, BlueprintWrites, Blueprints, Bound, Comment, CommentId, Cursor, Depth, Did, Edit,
-    Got, Lost, Marker, MarkerEdit, NewBlueprint, Outcome, Pool, Posted, Revision, Took, Unread,
+    Got, Lost, Marker, MarkerEdit, NewBlueprint, Outcome, Pool, Posted, Revision, Took, Untold,
     WebLink, Whole, Within, Write,
 };
 
@@ -45,17 +46,23 @@ fn comment_at(s: &State, id: &CommentId) -> Got<usize> {
 }
 
 impl Blueprints for Handle {
+    fn untold(&self) -> Vec<Untold> {
+        self.world.lock().untold_of(&self.actor)
+    }
+
     fn blueprint(&mut self, no: BlueprintNo, depth: Depth) -> Got<Blueprint> {
-        self.run(Pool::Calls, |s, _| {
+        self.run(Pool::Calls, |s, ctx| {
             let at = no_blueprint(s, no)?;
-            blueprint(s, &s.items[at], depth)
+            let read = blueprint(s, &s.items[at], depth)?;
+            Ok(told_blueprint(&ctx.untold, read))
         })
     }
 
     fn several(&mut self, nos: &[BlueprintNo], depth: Depth) -> Vec<(BlueprintNo, Got<Blueprint>)> {
-        self.each(nos, |s, _, no| {
+        self.each(nos, |s, ctx, no| {
             let at = no_blueprint(s, *no)?;
-            blueprint(s, &s.items[at], depth)
+            let read = blueprint(s, &s.items[at], depth)?;
+            Ok(told_blueprint(&ctx.untold, read))
         })
     }
 
@@ -123,9 +130,9 @@ impl Blueprints for Handle {
         Ok(self.world.lock().attachments_in(text))
     }
 
-    /// Past `limit` is `Unread(TooLarge)`, and nothing is written. A sink
-    /// that will not take the bytes is `Unread(Malformed)`: what it holds
-    /// is not whole.
+    /// Past `limit` is `Unread(TooLarge)`, the bytes up to it written, as
+    /// a host that streams the file writes them. A sink that will not take
+    /// the bytes is `Unread(Malformed)`: what it holds is not whole.
     fn fetch(&mut self, a: &AttachmentId, limit: u64, into: &mut dyn std::io::Write) -> Did {
         let bytes = self.run(Pool::Calls, |s, _| {
             if s.unreachable_files.contains(a) {
@@ -143,11 +150,7 @@ impl Blueprints for Handle {
                 .map(|(_, b)| b.clone())
                 .ok_or(Outcome::NotFound)
         })?;
-        if bytes.len() as u64 > limit {
-            return Err(Outcome::Unread(Unread::TooLarge));
-        }
-        into.write_all(&bytes)
-            .map_err(|_| Outcome::Unread(Unread::Malformed))
+        super::code_host::write_out(&bytes, limit, into)
     }
 
     fn delta(&mut self, from: Option<&Cursor>, bound: Bound) -> Got<BlueprintDelta> {

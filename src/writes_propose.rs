@@ -30,7 +30,11 @@
 //!   owner and name every answer is held to, the open changes of the
 //!   branch (`pulls.by_head`), the branch's ref (`git.ref.get`), and,
 //!   for a `same-shape` takeover, the commits past `base`
-//!   (`git.compare`). A branch with one open change answers the same
+//!   (`git.compare`). A change's branch is never the default branch: the
+//!   repository's answer names that one, a proposal on it is
+//!   `Refused(Invalid)` ([`names_branch`]), and an answer that does not
+//!   name it is `Unread(Malformed)`, both with nothing more asked. A
+//!   branch with one open change answers the same
 //!   change and the head the site holds it at, with nothing sent: the
 //!   press of a proposal already made — into the base the proposal
 //!   asks. A standing open change of another base is the port's
@@ -83,17 +87,17 @@
 //!   whole, with its own reads, its closes lines and its settle.
 
 use serde_json::{json, Value};
-use tehas_ports::{Lost, Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Lost, Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::outcome_to_world;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::foreign_text;
-use crate::routes::{self, Call, Kind, Mapping};
+use crate::routes::{self, no_words, Call, Kind, Mapping};
 use crate::status;
 use crate::transport::{self, Transport};
 use crate::writes_change::{self, head_call, here_of, read_pull, Here};
-use crate::writes_rest::{unsent, Did, Reader, Settled, Writer};
+use crate::writes_rest::{may_have_landed, unsent, Did, Reader, Settled, Writer};
 
 /// The read of the repository, before any write.
 const REPOSITORY: &str = "repos.get";
@@ -180,10 +184,15 @@ pub fn propose<T: Transport, F: Files>(
         // The reads first: the repository, the branch's open changes,
         // the branch, and the commits past `base` when a `same-shape`
         // takeover may need them.
-        let here = match bump.read(REPOSITORY, &plain_call(), |_, _, b| here_of(b)) {
-            Ok(here) => here,
+        let (here, default) = match bump.read(REPOSITORY, &no_words(), |_, _, b| {
+            Ok((here_of(b)?, default_of(b)?))
+        }) {
+            Ok(read) => read,
             Err(outcome) => return Err(stopped(&[], BRANCH, unsent(outcome))),
         };
+        if names_branch(&p.branch, &default) {
+            return Err(stopped(&[], BRANCH, invalid()));
+        }
         let open = match bump.read(PULLS_OF_HEAD, &head_call(&here, &p.branch), |_, _, b| {
             pulls_open(b, &here, &p.branch)
         }) {
@@ -404,7 +413,6 @@ pub fn propose<T: Transport, F: Files>(
                         |_, _, b| ref_of(b, &settle_branch, &settle_want),
                     ) {
                         Ok(()) => Settled::Done(()),
-                        Err(Outcome::NotFound) => Settled::NotSent,
                         Err(_) => Settled::Unknown,
                     },
                 );
@@ -621,19 +629,11 @@ impl<'a, T: Transport> Bump<'a, T> {
             }
             Err(error) => transport::failure(error).outcome,
         };
-        let Outcome::Unavailable {
-            why,
-            sent: Sent::Maybe,
-        } = met
-        else {
+        if !may_have_landed(&met) {
             return Err(met);
-        };
+        }
         match settle(self) {
             Settled::Done(value) => Ok(value),
-            Settled::NotSent => Err(Outcome::Unavailable {
-                why,
-                sent: Sent::No,
-            }),
             Settled::Unknown => {
                 self.unsettled = Some(met.clone());
                 Err(met)
@@ -820,6 +820,34 @@ fn held(p: &wit_site::Proposal) -> Did<()> {
         }
     }
     Ok(())
+}
+
+/// The default branch the repository's answer names; without one the
+/// answer is `Unread(Malformed)`.
+fn default_of(body: &[u8]) -> Did<String> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    v.get("default_branch")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .ok_or_else(malformed)
+}
+
+/// Whether `word` names the branch `branch`: by its name, or by the name
+/// after `refs/heads/` or `heads/`, in letters of either case.
+fn names_branch(word: &str, branch: &str) -> bool {
+    let (word, branch) = (word.to_lowercase(), branch.to_lowercase());
+    let mut rest = word.as_str();
+    loop {
+        if rest == branch {
+            return true;
+        }
+        let starts = ["refs/heads/", "heads/"];
+        match starts.iter().find_map(|start| rest.strip_prefix(start)) {
+            Some(after) => rest = after,
+            None => return false,
+        }
+    }
 }
 
 /// Whether `path` is a file of the product: relative, of named segments
@@ -1015,17 +1043,6 @@ fn ref_call(branch: &str) -> Call {
 fn compare_call(base: &str, head: &str) -> Call {
     Call {
         arguments: vec![("range".to_string(), format!("{base}...{head}"))],
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
-/// A read with no word of the caller's.
-fn plain_call() -> Call {
-    Call {
-        arguments: Vec::new(),
         query: Vec::new(),
         variables: Vec::new(),
         body: None,

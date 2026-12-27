@@ -1,0 +1,30 @@
+{
+  "name": "board.work_items",
+  "order": 651,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "WorkItemsCounted",
+      "IssueEventsLast",
+      "IssueEventsLastMoved",
+      "OneTicketNotes",
+      "OpenPulls",
+      "TicketClosers",
+      "PullByNumber",
+      "ChangeCloses"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "work-items",
+      "operation": "WorkItemsCounted",
+      "order": 722,
+      "comment": [
+        "Several tickets in one question; what one needs beside it is asked",
+        "by its own documents, as the work item asks them."
+      ]
+    }
+  ]
+}

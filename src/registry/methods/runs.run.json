@@ -1,0 +1,26 @@
+{
+  "name": "runs.run",
+  "order": 2010,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "actions.run",
+      "git.matching_refs"
+    ]
+  },
+  "served": [
+    {
+      "port": "runs",
+      "method": "run",
+      "operation": "actions.run",
+      "order": 2010
+    },
+    {
+      "port": "runs",
+      "method": "run-refs",
+      "operation": "git.matching_refs",
+      "order": 2011
+    }
+  ]
+}

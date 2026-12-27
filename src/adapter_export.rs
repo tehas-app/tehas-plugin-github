@@ -63,7 +63,9 @@ use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::Gate;
 use crate::writes_marks::mark_words;
 use crate::writes_rest::{Did, Writer};
-use crate::{change_links, writes_blueprints, writes_change, writes_marks, writes_tickets};
+use crate::{
+    change_links, ticket_closers, writes_blueprints, writes_change, writes_marks, writes_tickets,
+};
 
 mod blueprint_writes;
 mod blueprints;
@@ -71,6 +73,7 @@ mod board;
 mod code_host;
 mod code_host_writes;
 mod identity;
+mod runs;
 mod ticket_writes;
 mod tickets;
 
@@ -88,6 +91,8 @@ mod code_host_writes_tests;
 mod guard_tests;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod runs_tests;
 #[cfg(test)]
 mod ticket_writes_tests;
 #[cfg(test)]
@@ -132,6 +137,8 @@ pub struct Tickets {
 #[derive(Default)]
 pub struct CodeHost {
     reports: RefCell<Reports>,
+    /// Whom the handle was opened by: what its reads do not tell goes by it.
+    by: Option<wit_site::Actor>,
     /// The caller name the handle was opened by: the name its
     /// calls are metered under.
     caller: Option<wit_site::Caller>,
@@ -157,6 +164,8 @@ pub struct TicketWrites {
 #[derive(Default)]
 pub struct Blueprints {
     reports: RefCell<Reports>,
+    /// Whom the handle was opened by: what its reads do not tell goes by it.
+    by: Option<wit_site::Actor>,
     /// The caller name the handle was opened by: the name its
     /// calls are metered under.
     caller: Option<wit_site::Caller>,
@@ -186,6 +195,16 @@ pub struct CodeHostWrites {
 /// funnel, refused while the mapping holds no route for it.
 #[derive(Default)]
 pub struct Board {
+    reports: RefCell<Reports>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
+}
+
+/// The runs of the code host's automation, read only. The handle opens;
+/// each read answers through the funnel ([`crate::reads_runs`]).
+#[derive(Default)]
+pub struct Runs {
     reports: RefCell<Reports>,
     /// The caller name the handle was opened by: the name its
     /// calls are metered under.
@@ -356,26 +375,22 @@ pub(crate) const LINE: u64 = 33_554_432;
 /// goes to a reader that parses it, so the measure guards it; a sink
 /// row fetches raw bytes (an asset, an archive, an image) that no
 /// reader opens as a tree, and a text of theirs full of braces stands
-/// unrefused as itself. A request whose rows the table names not is
+/// unrefused as itself. A path both kinds of row name is guarded: the
+/// host alone sends a sink's request, so one this component sends there
+/// is the parsed read (a change's read and its diff share one path). A
+/// request whose rows the table names not is
 /// refused by the host before any answer and guards as no JSON all the
 /// same: the table, never an answer header, decides what opens.
 fn reads_as_json(request: &Outbound) -> bool {
     let Some(mapping) = mapping() else {
         return false;
     };
-    let mut json = false;
-    for route in &mapping.routes {
-        if route.origin == request.origin
+    mapping.routes.iter().any(|route| {
+        route.kind != routes::Kind::Sink
+            && route.origin == request.origin
             && route.method.as_deref() == Some(request.method.as_str())
             && route.path.as_deref() == Some(request.path.as_str())
-        {
-            if route.kind == routes::Kind::Sink {
-                return false;
-            }
-            json = true;
-        }
-    }
-    json
+    })
 }
 
 /// The one measure of an answer's body: one pass over the bytes that
@@ -487,7 +502,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "delta",
-        operation: "DeltaIssues",
+        operation: "DeltaIssuesCounted",
     },
     ServedRead {
         port: "code_host",
@@ -502,7 +517,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "blueprints",
         method: "delta",
-        operation: "DeltaIssues",
+        operation: "DeltaIssuesCounted",
     },
     ServedRead {
         port: "identity",
@@ -599,15 +614,27 @@ const SERVED_READS: &[ServedRead] = &[
         method: "history-last",
         operation: "IssueEventsLast",
     },
+    // The two of a history asked for the unknown kind too: beside the
+    // other item types they select a ticket's move into this project.
+    ServedRead {
+        port: "tickets",
+        method: "history-moved",
+        operation: "IssueEventsMoved",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "history-last-moved",
+        operation: "IssueEventsLastMoved",
+    },
     ServedRead {
         port: "tickets",
         method: "blockers",
-        operation: "IssueBlockers",
+        operation: "IssueBlockersCounted",
     },
     ServedRead {
         port: "tickets",
         method: "parts",
-        operation: "IssueParts",
+        operation: "IssuePartsCounted",
     },
     ServedRead {
         port: "tickets",
@@ -649,6 +676,18 @@ const SERVED_READS: &[ServedRead] = &[
         method: "marks",
         operation: "LabelsWithIds",
     },
+    // The names of the labels: the document of the marks, every name kept.
+    ServedRead {
+        port: "tickets",
+        method: "label-names",
+        operation: "LabelsWithIds",
+    },
+    // Since when each of ten tickets is a part of the parent it has.
+    ServedRead {
+        port: "tickets",
+        method: "parts-since",
+        operation: "PartsSince",
+    },
     ServedRead {
         port: "tickets",
         method: "list",
@@ -677,6 +716,20 @@ const SERVED_READS: &[ServedRead] = &[
         port: "tickets",
         method: "change-links",
         operation: "ChangeCloses",
+    },
+    // The open changes of the project, each with its origin and its links:
+    // for a ticket whose page did not give every change.
+    ServedRead {
+        port: "tickets",
+        method: "open-pulls",
+        operation: "OpenPulls",
+    },
+    // Every change of one ticket, a page after the other, where the open
+    // changes of the project do not say which ones the page left out.
+    ServedRead {
+        port: "tickets",
+        method: "ticket-closers",
+        operation: "TicketClosers",
     },
     ServedRead {
         port: "tickets",
@@ -743,22 +796,46 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "open-work",
-        operation: "OpenWork",
+        operation: "OpenWorkCounted",
     },
     ServedRead {
         port: "board",
         method: "open-work-events",
-        operation: "OpenWorkEvents",
+        operation: "OpenWorkEventsCounted",
     },
     ServedRead {
         port: "board",
         method: "open-work-changes",
-        operation: "OpenWorkChanges",
+        operation: "OpenWorkChangesCounted",
     },
     ServedRead {
         port: "board",
         method: "open-work-events-changes",
-        operation: "OpenWorkEventsChanges",
+        operation: "OpenWorkEventsChangesCounted",
+    },
+    // The events pages of an ask for the unknown kind too.
+    ServedRead {
+        port: "board",
+        method: "open-work-events-moved",
+        operation: "OpenWorkEventsMovedCounted",
+    },
+    ServedRead {
+        port: "board",
+        method: "open-work-events-changes-moved",
+        operation: "OpenWorkEventsChangesMovedCounted",
+    },
+    // The open changes of the project, each with its origin and its links:
+    // for a ticket whose page did not give every change.
+    ServedRead {
+        port: "board",
+        method: "open-pulls",
+        operation: "OpenPulls",
+    },
+    // One change of the repository that the page of its ticket did not give.
+    ServedRead {
+        port: "board",
+        method: "change-alone",
+        operation: "PullByNumber",
     },
     ServedRead {
         port: "board",
@@ -783,7 +860,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "closed-work",
-        operation: "BoardClosed",
+        operation: "BoardClosedCounted",
     },
     // The code host realm: the changes page and the change's timeline,
     // each on its persisted operation, the host filling every variable.
@@ -805,7 +882,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "closed-work-closers",
-        operation: "BoardClosedClosers",
+        operation: "BoardClosedClosersCounted",
     },
     ServedRead {
         port: "code_host",
@@ -823,7 +900,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "target-work",
-        operation: "BoardTarget",
+        operation: "BoardTargetCounted",
     },
     ServedRead {
         port: "code_host",
@@ -833,7 +910,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "target-work-closers",
-        operation: "BoardTargetClosers",
+        operation: "BoardTargetClosersCounted",
     },
     ServedRead {
         port: "code_host",
@@ -972,7 +1049,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "blueprints",
         method: "blueprint-edit",
-        operation: "BodyEdit",
+        operation: "IssueText",
     },
     ServedRead {
         port: "blueprints",
@@ -1023,7 +1100,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "ticket-beside",
-        operation: "IssueFirst",
+        operation: "IssueFirstCounted",
     },
     // The comments list of the changes delta, and the pull request
     // read a comment's item is probed by when the pages this pass
@@ -1034,6 +1111,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "delta-comments",
         operation: "deltas.comments",
     },
+    // The page of a delta's list that takes its size, asked only
+    // where the page of a hundred got no answer.
+    ServedRead {
+        port: "tickets",
+        method: "delta-page",
+        operation: "DeltaIssuesPageCounted",
+    },
     // The digest's beside with the whole window's one history
     // page, one answer; the pages document's cursor stays the
     // host's null, as the ticket call carries none, and the walk
@@ -1041,7 +1125,17 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "ticket-pages-whole",
-        operation: "IssueFirstWhole",
+        operation: "IssueFirstWholeCounted",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "delta-page",
+        operation: "DeltaIssuesPageCounted",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "delta-page",
+        operation: "DeltaPullsOldestPage",
     },
     // The digest's beside with the last window's newest page,
     // one answer; the walk of the history carries the mark from
@@ -1049,7 +1143,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "ticket-pages-last",
-        operation: "IssueFirstLast",
+        operation: "IssueFirstLastCounted",
     },
     // Each comment by its REST number, the number the comment writes
     // take.
@@ -1264,12 +1358,12 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "work-item-beside",
-        operation: "IssueFirst",
+        operation: "IssueFirstCounted",
     },
     ServedRead {
         port: "board",
         method: "work-item-edit",
-        operation: "BodyEdit",
+        operation: "IssueText",
     },
     ServedRead {
         port: "board",
@@ -1305,6 +1399,11 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "board",
+        method: "work-item-events-moved",
+        operation: "IssueEventsLastMoved",
+    },
+    ServedRead {
+        port: "board",
         method: "work-item-closers",
         operation: "IssuesWithClosers",
     },
@@ -1317,6 +1416,20 @@ const SERVED_READS: &[ServedRead] = &[
         port: "board",
         method: "work-item-every-closer",
         operation: "OneTicketClosers",
+    },
+    // Several tickets in one question; what one needs beside it is asked
+    // by its own documents, as the work item asks them.
+    ServedRead {
+        port: "board",
+        method: "work-items",
+        operation: "WorkItemsCounted",
+    },
+    // Every change of one ticket, a page after the other, where the open
+    // changes of the project do not say which ones the page left out.
+    ServedRead {
+        port: "board",
+        method: "ticket-closers",
+        operation: "TicketClosers",
     },
     ServedRead {
         port: "tickets",
@@ -1331,7 +1444,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "find-marked-edit",
-        operation: "BodyEdit",
+        operation: "IssueText",
     },
     ServedRead {
         port: "tickets",
@@ -1357,6 +1470,42 @@ const SERVED_READS: &[ServedRead] = &[
         port: "tickets",
         method: "find-marked-standing",
         operation: "identity.permission",
+    },
+    // The diff of a change, a sink on the path of the pull request's
+    // own read: the row's `accept` is what asks for the diff.
+    ServedRead {
+        port: "code_host",
+        method: "diff",
+        operation: "code_host.diff",
+    },
+    // The ways the project's settings let a change merge, three words
+    // of the repository's own read.
+    ServedRead {
+        port: "code_host",
+        method: "merge-ways",
+        operation: "repos.get",
+    },
+    // The runs of GitHub Actions: a list and one run, each beside the
+    // refs that tell a branch's run from a tag's.
+    ServedRead {
+        port: "runs",
+        method: "recent",
+        operation: "actions.workflow_runs",
+    },
+    ServedRead {
+        port: "runs",
+        method: "recent-refs",
+        operation: "git.matching_refs",
+    },
+    ServedRead {
+        port: "runs",
+        method: "run",
+        operation: "actions.run",
+    },
+    ServedRead {
+        port: "runs",
+        method: "run-refs",
+        operation: "git.matching_refs",
     },
     // @registry:end served-reads
 ];
@@ -1519,6 +1668,19 @@ fn sink_limit(mapping: &routes::Mapping, operation: &str, limit: &str) -> Result
     Ok(())
 }
 
+/// The caller's word of a diff's limit: a decimal above 0 that the port's
+/// 64 bits hold. One past the route's own byte limit is no bad word, as
+/// it is for [`sink_limit`]: the port's law asks a whole diff under the
+/// largest limit there is, and the host holds the stream to the smaller
+/// of the two, so a longer diff is its `Unread(TooLarge)`.
+fn diff_limit(limit: &str) -> Result<(), Refusal> {
+    let digits = limit.bytes().all(|b| b.is_ascii_digit());
+    match limit.parse::<u64>() {
+        Ok(asked) if digits && asked > 0 => Ok(()),
+        _ => Err(Refusal::Invalid),
+    }
+}
+
 /// The whole word of a commit for the sink: forty or sixty four
 /// lowercase hex bytes, the two object formats a site hands out. A
 /// short id is no word of the call: it wants the whole of the id, and
@@ -1656,6 +1818,49 @@ impl crate::reads_rest::issue::Ask for IssueAsk {
     }
 }
 
+thread_local! {
+    /// The page sizes the deltas of this component learnt.
+    static LEARNT: std::cell::Cell<crate::reads_delta::Learnt> = std::cell::Cell::default();
+}
+
+/// Reads a delta with the page sizes the ones before it learnt, and keeps
+/// what it learns. The host makes one component for a connection and calls
+/// it from that connection's one thread.
+fn learning<R>(read: impl FnOnce(&mut crate::reads_delta::Learnt) -> R) -> R {
+    let mut learnt = LEARNT.get();
+    let told = read(&mut learnt);
+    LEARNT.set(learnt);
+    told
+}
+
+/// An asker whose questions are put in the words of their routes before
+/// they are asked. The site's word that a smaller question may be answered
+/// stays beside the answer.
+struct Worded {
+    /// The route and the words of a question.
+    words: fn(&str, Call) -> (String, Call),
+    asker: IssueAsk,
+}
+
+impl crate::reads_rest::issue::Ask for Worded {
+    fn ask(
+        &mut self,
+        operation: &str,
+        call: Call,
+    ) -> Result<crate::reads_rest::issue::Answered, Outcome> {
+        self.ask_told(operation, call).0
+    }
+
+    fn ask_told(
+        &mut self,
+        operation: &str,
+        call: Call,
+    ) -> (Result<crate::reads_rest::issue::Answered, Outcome>, bool) {
+        let (route, call) = (self.words)(operation, call);
+        self.asker.ask_told(&route, call)
+    }
+}
+
 /// The request the mapping builds for `operation` from the caller's
 /// words, asked of `host` once: a 2xx answer whole, a persisted answer
 /// whose body says the budget spent as the priced pool spent, and one whose
@@ -1678,7 +1883,7 @@ fn ask_told<T: Transport>(
     let answer = match host.request(&request) {
         Ok(answer) => answer,
         Err(error) => {
-            let outcome = transport::failure(error).outcome;
+            let outcome = not_carried(operation, error);
             let large = outcome == Outcome::Unread(Unread::TooLarge);
             return (Err(outcome), large);
         }
@@ -1707,6 +1912,61 @@ fn whole(answer: transport::Answer) -> crate::reads_rest::issue::Answered {
     crate::reads_rest::issue::Answered {
         headers: answer.headers,
         body: answer.body,
+    }
+}
+
+/// The documents the last release does not hold
+/// (`tests/operations/released.json`), which a host whose table lacks them
+/// refuses by its rule of routes.
+const ADDED: [&str; 37] = [
+    "BoardClosedClosersCounted",
+    "BoardClosedCounted",
+    "BoardTargetClosersCounted",
+    "BoardTargetCounted",
+    "DeltaIssuesCounted",
+    "DeltaIssuesPage",
+    "DeltaIssuesPageCounted",
+    "DeltaPullsOldestPage",
+    "IssueBlockersCounted",
+    "IssueEventsLastMoved",
+    "IssueEventsMoved",
+    "IssueFirstCounted",
+    "IssueFirstLastCounted",
+    "IssueFirstWholeCounted",
+    "IssuePartsCounted",
+    "IssueText",
+    "OpenPulls",
+    "OpenWorkChangesCounted",
+    "OpenWorkChangesNotesCounted",
+    "OpenWorkCounted",
+    "OpenWorkEventsChangesCounted",
+    "OpenWorkEventsChangesMoved",
+    "OpenWorkEventsChangesMovedCounted",
+    "OpenWorkEventsChangesNotesCounted",
+    "OpenWorkEventsChangesNotesMoved",
+    "OpenWorkEventsChangesNotesMovedCounted",
+    "OpenWorkEventsCounted",
+    "OpenWorkEventsMoved",
+    "OpenWorkEventsMovedCounted",
+    "OpenWorkEventsNotesCounted",
+    "OpenWorkEventsNotesMoved",
+    "OpenWorkEventsNotesMovedCounted",
+    "OpenWorkNotesCounted",
+    "PartsSince",
+    "TicketClosers",
+    "WorkItems",
+    "WorkItemsCounted",
+];
+
+/// The outcome of a request the host did not carry
+/// ([`transport::failure`]). A document of [`ADDED`] the host has no route
+/// for is not served there, `Refused(Unsupported)`.
+fn not_carried(operation: &str, error: transport::Error) -> Outcome {
+    match error {
+        transport::Error::Refused(transport::Rule::Route) if ADDED.contains(&operation) => {
+            Outcome::Refused(Refusal::Unsupported)
+        }
+        error => transport::failure(error).outcome,
     }
 }
 
@@ -1755,8 +2015,8 @@ const NO_TICKET_LINK: &str = "https://adapter.invalid/";
 /// read.
 const NO_PROJECT: Asked = Asked::Vouched(&["repository"]);
 
-/// Where the issue documents (`IssueEvents`, `IssueBlockers`,
-/// `IssueParts`) ask their one ticket.
+/// Where the issue documents (`IssueEvents`, `IssueBlockersCounted`,
+/// `IssuePartsCounted`) ask their one ticket.
 const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
 
 /// Where the change's timeline document (`PullEvents`) asks its one
@@ -1944,6 +2204,16 @@ fn each_key<K: Clone, V>(
     answers.unwrap_or_else(|outcome| keys.iter().map(|key| (key.clone(), Err(outcome))).collect())
 }
 
+/// What the reads of a handle opened by `by` do not tell: nothing for the
+/// factory's own account, by its own token or a given one, and for every
+/// other, a person among them, all that this world has a word for.
+fn untold(by: Option<&wit_site::Actor>) -> Vec<wit_site::Untold> {
+    match by {
+        Some(wit_site::Actor::Ours(_) | wit_site::Actor::Given(_)) => Vec::new(),
+        _ => vec![wit_site::Untold::TextEdits, wit_site::Untold::Closes],
+    }
+}
+
 /// One entry of a batch read: the value the answer vouched for it, or the
 /// ports' unread word for the one entry it could not vouch (never
 /// recorded: the item's failure is the value's, not a call the handle
@@ -2041,7 +2311,9 @@ impl Reports {
 
 /// The world's port word of a funnel port name. The five ports of the
 /// world name themselves, and each write resource names the port of the
-/// realm it writes; no other word is one the host holds as known.
+/// realm it writes; no other word is one the host holds as known. The
+/// world has no word for the runs: a host reads the unknown word on a
+/// runs handle as the runs' own.
 fn port_word(port: &str) -> world::PortName {
     match port {
         "tickets" => world::PortName::Tickets,
@@ -2322,6 +2594,18 @@ trait Handle {
         Ok(())
     }
 
+    /// The numbers of the ten keys at most a call takes, before any
+    /// request: more keys, and a word that is no number, are
+    /// `Refused(Invalid)`, a key that is no number `Refused(Unsupported)`.
+    fn asked_numbers(&self, port: &str, keys: &[wit_site::TicketKey]) -> Answer<Vec<u64>> {
+        if keys.len() > ALIASES {
+            return Err(self.recorded(port, Outcome::Refused(Refusal::Invalid)));
+        }
+        keys.iter()
+            .map(|key| self.asked_number(port, ticket_number(key)))
+            .collect()
+    }
+
     /// One batch read of an aliased document, paired with the keys asked:
     /// alias i is the i-th asked key, and each asked key has exactly one
     /// answer in the order asked. Before any request: no keys ask
@@ -2459,6 +2743,7 @@ handles!(
     BlueprintWrites,
     CodeHostWrites,
     Board,
+    Runs,
 );
 
 /// A write resource: a [`Handle`] that knows the actor it was opened by
@@ -2675,6 +2960,7 @@ impl wit_site::Guest for Site {
     type Blueprints = Blueprints;
     type BlueprintWrites = BlueprintWrites;
     type CodeHostWrites = CodeHostWrites;
+    type Runs = Runs;
     type Board = Board;
 
     /// The three realms, in the order the manifest names them: the code
@@ -2914,6 +3200,14 @@ fn links_settled<A: crate::reads_rest::issue::Ask>(
     settled.failed.map_or(Ok(settled.cut), Err)
 }
 
+/// Tells the log of the tickets of `forks`, which have more changes from
+/// forks than they give, and of those that `settled` cut.
+fn tell_tickets(forks: &BTreeSet<u64>, settled: &ticket_closers::Settled) {
+    if let Some(line) = ticket_closers::told(forks, settled) {
+        crate::wit_shell::tell(&line);
+    }
+}
+
 /// [`links_settled`] for a list that has one word for all of its changes: a
 /// change that must not be left out cuts it.
 fn list_settled<A: crate::reads_rest::issue::Ask>(
@@ -2941,6 +3235,7 @@ fn of_list(before: usize, room: usize) -> change_links::Read {
         each_asked: false,
         room,
         copies: 1,
+        asks: change_links::ASKS_MAX,
     }
 }
 
@@ -3045,6 +3340,9 @@ crate::bindings::export!(Site with_types_in crate::bindings);
 /// The recorded transport of `tests/`, which the unit laws below replay
 /// the graphql exchanges through: the host of one instance, filling a
 /// persisted operation's variables from the port call in flight.
+#[cfg(test)]
+#[path = "../tests/made/mod.rs"]
+mod made;
 #[cfg(test)]
 #[path = "../tests/recorded_transport/mod.rs"]
 mod recorded_transport;

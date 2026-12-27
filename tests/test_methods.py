@@ -47,7 +47,7 @@ MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
 # every write goes over REST.
-OPERATIONS_SHA256 = "473d843dcfc3943e819d5c205c25494b11e05d4c8dbebe336a09d5d7a65e68bb"
+OPERATIONS_SHA256 = "5e48f16893f38661a84d419b8d4fe26069b7bf91641ad0c0f9d001968a22f5d3"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
@@ -150,7 +150,10 @@ WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
 # fills a route's intent variable from (shim.rs, `Entry::of` of each
 # write). A ticket names its `key`, and beside it its issue's number as
 # `no` (`Entry::issue`, tehas-app/tehas-factory#4684); a blueprint and
-# a change name theirs `no`, and a comment its id `id`.
+# a change name theirs `no`, and a comment its id `id`. The shim gives
+# `merge_as` one value more where the head is to be dropped, the branch's
+# `ref`: its entry leaves it out, since no write here takes it until the
+# delete is served (tehas-app/tehas-plugin-github#372).
 SHIM_VALUES: dict[str, tuple[str, ...]] = {
     f["name"]: tuple(f["shim_values"]) for f in EXPECTED if "shim_values" in f
 }
@@ -855,11 +858,14 @@ class GateWords(unittest.TestCase):
                     if (op, name) in (
                         ("contents.get", "path"),
                         ("git.ref.get", "ref"),
+                        ("git.matching_refs", "ref"),
                         ("git.compare", "range"),
                     ):
                         # The whole-tail exceptions: these are the
                         # reads' tails: the file read's path, the
                         # branch the ref read takes (`heads/branch`),
+                        # the ref whose standing the runs ask
+                        # (`tags/name`, `heads/name`),
                         # and the compare's range (`base...head`),
                         # each a value the component read or composed
                         # first, the whole tail under the root held to
@@ -903,10 +909,10 @@ class GateWords(unittest.TestCase):
 HISTORY_READS = (
     "IssueEvents",
     "IssueEventsLast",
-    "IssueFirstLast",
-    "IssueFirstWhole",
-    "OpenWorkEvents",
-    "OpenWorkEventsChanges",
+    "IssueFirstLastCounted",
+    "IssueFirstWholeCounted",
+    "OpenWorkEventsCounted",
+    "OpenWorkEventsChangesCounted",
 )
 HISTORY_ROWS: list[dict[str, str]] = [
     {"kind": "marked", "word": "LABELED_EVENT"},

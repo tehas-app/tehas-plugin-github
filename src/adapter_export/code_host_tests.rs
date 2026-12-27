@@ -1,7 +1,8 @@
 use super::recorded_transport::{answer_of, Form};
 use super::tests::{
     answered, answering, change_by, closing, full_pages, links_asked, links_site, listed,
-    many_labels, many_links, question, refused, sent, served_of, through, Many, MEMBER, OTHER, OWN,
+    many_labels, many_links, name_the_project, question, refused, sent, served_of, through, Many,
+    MEMBER, OTHER, OWN,
 };
 use super::*;
 use wit_site::GuestCodeHost;
@@ -665,6 +666,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "facts", "repos.get"),
         ("code_host", "remote", "repos.get"),
         ("code_host", "delta-comments", "deltas.comments"),
+        ("code_host", "delta-page", "DeltaPullsOldestPage"),
         ("code_host", "change", "pulls.get"),
         ("code_host", "change-comments", "tickets.notes"),
         ("code_host", "change-files", "BoardMoreFiles"),
@@ -709,6 +711,10 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // repository, over the collaborator permission route the
         // identity realm registered.
         ("code_host", "may-write", "identity.permission"),
+        // The diff of a change, a sink on the path of the change's own
+        // read, and the ways of merging, off the repository's read.
+        ("code_host", "diff", "code_host.diff"),
+        ("code_host", "merge-ways", "repos.get"),
     ];
     let got = served_of("code_host");
     assert_eq!(got, want);
@@ -877,15 +883,6 @@ fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
 const DELTA_S0: &str = "2026-01-01T00:00:00Z";
 const DELTA_S1: &str = "2026-01-01T01:00:00Z";
 
-/// The naming every delta law stands on: the read answers for the
-/// project the host has named and no other.
-fn name_the_project() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
-
 /// One page of the deltas' pull requests question, its next cursor
 /// beside it, with the count the question selects: `total`, the count
 /// of the whole connection, the same on every page of one listing (the
@@ -945,8 +942,12 @@ fn delta_comment_row(id: u64, number: u64, text: &str, updated: &str) -> serde_j
 fn the_change_delta_takes_pull_requests_and_their_comments_alone() {
     name_the_project();
     let page = delta_changes_page(1, vec![delta_pr_node(9, DELTA_S0)], None);
+    // A comment on a change the site no longer has: an issue's comment would
+    // say by its page link that it is no change's, and none would be asked.
+    let mut of_gone = delta_comment_row(501, 7, "On a change that is gone.", DELTA_S1);
+    of_gone["html_url"] = "https://github.com/acme/widget/pull/7#issuecomment-501".into();
     let comments = serde_json::Value::Array(vec![
-        delta_comment_row(501, 7, "On an issue, not a change.", DELTA_S1),
+        of_gone,
         delta_comment_row(502, 9, "On the pull request.", DELTA_S1),
     ])
     .to_string()
@@ -2313,8 +2314,9 @@ fn the_changes_of_a_named_account_stand_beside_anothers_of_many_labels() {
     );
 }
 
-/// The delta of the changes answers the changes beside one of
-/// fifty one links.
+/// The delta of the changes answers the changes beside one of fifty one
+/// links whose question is refused: those before it and those behind it, and
+/// says that it is still to come.
 #[test]
 fn the_change_delta_stands_beside_one_of_many_links() {
     name_the_project();
@@ -2335,10 +2337,14 @@ fn the_change_delta_stands_beside_one_of_many_links() {
         }
     };
     let (got, _) = answering("code-host.delta", site, || {
-        CodeHost::default().delta(None, 10)
+        let first = CodeHost::default().delta(None, 10)?;
+        let from = Some(first.next.clone());
+        Ok::<_, world::Outcome>((first, CodeHost::default().delta(from, 10)?))
     });
-    let got = got.expect("the changes beside it");
-    assert_eq!(listed(&got.changes), ["1", "3"]);
+    let (first, second) = got.expect("the changes beside it");
+    assert_eq!(listed(&first.changes), ["1", "3"]);
+    assert!(second.changes.is_empty());
+    assert!(first.more && second.more);
 }
 
 /// The delta of the changes answers the changes beside one of
@@ -2789,10 +2795,10 @@ fn the_log_says_why_a_change_was_left_out() {
     assert!(!long[0].contains("could not be read"), "{long:?}");
 }
 
-/// The first question for links comes after every other request of the
-/// changes delta: its pages, its comments and the changes it asks alone.
+/// The questions for links come right behind the pages of the changes delta
+/// and before its comments.
 #[test]
-fn the_change_delta_asks_for_links_after_its_comments() {
+fn the_change_delta_asks_for_links_before_its_comments() {
     name_the_project();
     let nodes: Vec<_> = of_links(&[(OWN, 1), (OTHER, 51), (OTHER, 51)])
         .into_iter()
@@ -2821,8 +2827,22 @@ fn the_change_delta_asks_for_links_after_its_comments() {
     let got = got.expect("the delta").changes;
     let links: Vec<_> = got.iter().map(|change| change.closes.len()).collect();
     assert_eq!(links, [1, 51, 51]);
-    assert_eq!(links_asked(&asked), [2, 3]);
-    assert!(asked.len() > 3, "no comments were asked");
+    let asked: Vec<_> = asked
+        .iter()
+        .map(|request| match request.path == "/graphql" {
+            true => super::tests::question(request).0,
+            false => "comments".to_string(),
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            "DeltaPullsOldest",
+            "ChangeCloses",
+            "ChangeCloses",
+            "comments"
+        ]
+    );
 }
 
 /// A change from a fork of more labels than its list gives is left out of a
@@ -2938,14 +2958,19 @@ fn an_answer_of_links_that_does_not_add_up_leaves_the_change_out() {
         assert_eq!(links_read(&got), [("1", 1)], "answer {n}");
         assert_eq!(links_asked(&asked).len(), questions, "answer {n}");
         let told = crate::wit_shell::told_lines();
-        let why = "changes left out: 1 (the links could not be read this time: #2)";
-        assert!(told.iter().any(|line| line.contains(why)), "{n}: {told:?}");
+        // The page that ends the list before its count is read whole.
+        let why = match n {
+            7 => "GitHub counts more links than it gives",
+            _ => "the links could not be read this time",
+        };
+        let why = format!("changes left out: 1 ({why}: #2)");
+        assert!(told.iter().any(|line| line.contains(&why)), "{n}: {told:?}");
     }
 }
 
 /// Every request of a read counts before the questions for links: the
-/// changes of several numbers each asked alone, and the changes the delta
-/// asks for behind its comments.
+/// changes of several numbers each asked alone. In the delta they come first,
+/// however many changes it asks for behind its comments.
 #[test]
 fn every_request_of_a_read_counts_before_the_questions_for_links() {
     name_the_project();
@@ -2974,7 +2999,7 @@ fn every_request_of_a_read_counts_before_the_questions_for_links() {
     assert!(cut(&got), "{got:?}");
     assert_eq!((links_asked(&asked).len(), asked.len()), (0, 11));
     // The delta's page, its comments, and one change for each comment.
-    for (comments, whole) in [(6, 1), (7, 0)] {
+    for comments in [6, 7, 20] {
         let mut node = of_links(&[(OTHER, 51)]).remove(0);
         node["body"] = "b".into();
         let instance = instance().expect("the project");
@@ -3011,11 +3036,8 @@ fn every_request_of_a_read_counts_before_the_questions_for_links() {
             CodeHost::default().delta(None, 100)
         });
         let got = got.expect("the delta");
-        assert_eq!(
-            (got.changes.len(), links_asked(&asked).len()),
-            (whole, whole)
-        );
-        assert_eq!(asked.len(), 2 + comments + whole);
+        assert_eq!(got.changes[0].closes.len(), 51);
+        assert_eq!(asked.len(), 3 + comments);
     }
 }
 

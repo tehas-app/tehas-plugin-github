@@ -25,15 +25,26 @@
 //! roots, the classification and the proof keys are read from the reach
 //! answers of `tehas-plugin.json`, from no factory table.
 
+mod mapping_text;
+
 use std::collections::BTreeMap;
 
 use github_adapter::corpus;
 use github_adapter::routes::{self, Call, Kind, Mapping, Origin, Route, Variable};
+use mapping_text::with_source;
 use serde_json::Value;
 
 /// The committed mapping, as the component compiles it in.
 fn committed() -> Mapping {
     routes::parse(include_str!("../src/routes.json")).expect("the committed mapping reads")
+}
+
+/// The document a name stands for in the laws of its variables: one that
+/// ends in `Counted` asks what the one without that end asks, with the same
+/// variables, and the two summaries beside it
+/// (`tests/test_operations.py`, `Counted`).
+fn standing(operation: &str) -> &str {
+    operation.strip_suffix("Counted").unwrap_or(operation)
 }
 
 /// The call of no words of its own: what a method of a persisted read
@@ -104,9 +115,9 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
             if variable.source == "adapter" {
                 // The component's own plain values, by ruling: the
                 // issue number and the page mark the by-number comment
-                // edits walk carries, the issue number the body edit
-                // document of the marked search takes from the call in
-                // flight (tehas-app/tehas-plugin-github#196), the page
+                // edits walk carries, the issue number the document of a
+                // text and its last edit is asked by
+                // (tehas-app/tehas-plugin-github#196), the page
                 // marks the walks of the last window carry on the two
                 // last-page documents, the board's own page cursor and
                 // closed stamp on its four documents, the page cursor
@@ -124,11 +135,11 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 assert!(
                     matches!(
                         (
-                            route.operation.as_str(),
+                            standing(&route.operation),
                             variable.name.as_str(),
                             variable.ty.as_str()
                         ),
-                        ("BodyEdit", "number", "number")
+                        ("BodyEdit" | "IssueText", "number", "number")
                             | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
                             // The smaller pages of a list that carries
@@ -168,6 +179,11 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("DeltaIssues", "cursor", "cursor")
                             | ("DeltaIssues", "since", "datetime")
                             | ("DeltaPullsOldest", "cursor", "cursor")
+                            | ("DeltaIssuesPage", "cursor", "cursor")
+                            | ("DeltaIssuesPage", "since", "datetime")
+                            | ("DeltaIssuesPage", "first", "number")
+                            | ("DeltaPullsOldestPage", "cursor", "cursor")
+                            | ("DeltaPullsOldestPage", "first", "number")
                             // the page mark the marks walk carries on
                             // both labels documents.
                             | ("LabelsHeld", "cursor", "cursor")
@@ -188,6 +204,10 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("BoardPullsFiles", "cursor", "cursor")
                             | ("ChangeCloses", "number", "number")
                             | ("ChangeCloses", "after", "cursor")
+                            | ("OpenPulls", "after", "cursor")
+                            | ("TicketClosers", "number", "number")
+                            | ("TicketClosers", "after", "cursor")
+                            | ("TicketClosers", "every", "bool")
                             | ("BoardMoreFiles", "number", "number")
                             | ("BoardMoreFiles", "files", "cursor")
                             | ("OpenWork", "cursor", "cursor")
@@ -222,6 +242,35 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("Tags", "after", "cursor")
                             | ("BranchChecksPage", "after", "cursor")
                             | ("TagsByTime", "after", "cursor")
+                            // The twins that select a ticket's move
+                            // beside the other events speak the words
+                            // of the documents they are twins of.
+                            | ("IssueEventsMoved", "cursor", "cursor")
+                            | ("IssueEventsLastMoved", "number", "number")
+                            | ("IssueEventsLastMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsChangesMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsNotesMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsNotesMoved", "first", "number")
+                            | ("OpenWorkEventsNotesMoved", "notes", "number")
+                            | ("OpenWorkEventsChangesNotesMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsChangesNotesMoved", "first", "number")
+                            | ("OpenWorkEventsChangesNotesMoved", "notes", "number")
+                            // The tickets one question of several
+                            // asks, for a call asks more than one;
+                            // what it takes of each: its lists, and
+                            // how many of its newest notes.
+                            | ("WorkItems", "n0", "number")
+                            | ("WorkItems", "use0", "bool")
+                            | ("WorkItems", "n1", "number")
+                            | ("WorkItems", "use1", "bool")
+                            | ("WorkItems", "n2", "number")
+                            | ("WorkItems", "use2", "bool")
+                            | ("WorkItems", "events", "bool")
+                            | ("WorkItems", "changes", "bool")
+                            | ("WorkItems", "every", "bool")
+                            | ("WorkItems", "noted", "bool")
+                            | ("WorkItems", "notes", "number")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
@@ -253,7 +302,9 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | "ClosedSince"
                             | "ClosedSinceMarked"
                             | "DeltaIssues"
+                            | "DeltaIssuesPage"
                             | "DeltaPullsOldest"
+                            | "DeltaPullsOldestPage"
                             | "LabelsHeld"
                             | "LabelsWithIds"
                     ) =>
@@ -263,7 +314,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 "since"
                     if matches!(
                         route.operation.as_str(),
-                        "ClosedSince" | "ClosedSinceMarked" | "DeltaIssues"
+                        "ClosedSince" | "ClosedSinceMarked" | "DeltaIssues" | "DeltaIssuesPage"
                     ) =>
                 {
                     "adapter"
@@ -339,28 +390,6 @@ fn no_route_lets_the_caller_choose_the_repository() {
     }
 }
 
-/// The committed text of the mapping with one variable's source word
-/// changed on one graphql route: `operation`'s variable `name` takes
-/// `source`.
-fn with_source(operation: &str, name: &str, source: &str) -> String {
-    let mut text: Value =
-        serde_json::from_str(include_str!("../src/routes.json")).expect("the mapping is json");
-    let route = text["routes"]
-        .as_array_mut()
-        .expect("the routes")
-        .iter_mut()
-        .find(|r| r["operation"] == operation)
-        .expect("the route");
-    let variable = route["variables"]
-        .as_array_mut()
-        .expect("the variables")
-        .iter_mut()
-        .find(|v| v["name"] == name)
-        .expect("the variable");
-    variable["source"] = Value::String(source.to_string());
-    text.to_string()
-}
-
 /// Fail closed, at load: a mapping whose graphql routes do not keep the
 /// ruled words (owner and name instance, every other variable an
 /// argument) does not load, and the component then answers every
@@ -416,6 +445,7 @@ fn longest(ty: &str) -> String {
     let text = ty.strip_prefix("text(").and_then(|n| n.strip_suffix(')'));
     match (ty, text) {
         ("number", _) => "9".repeat(10),
+        ("bool", _) => "false".to_string(),
         ("cursor", _) => quoted(256),
         (_, Some(max)) => quoted(2 * max.parse::<usize>().expect("a length")),
         _ => panic!("{ty}: no longest value is told here"),
@@ -424,31 +454,36 @@ fn longest(ty: &str) -> String {
 
 /// The host sends a persisted document as one JSON object of its text, its
 /// name and its variables, and takes 20480 bytes of it at most. The
-/// question for the links of a change is inside that with the longest word in
-/// every variable.
+/// questions for what a page did not give of a change or of a ticket are
+/// inside that with the longest word in every variable.
 #[test]
-fn the_question_for_links_fits_the_hosts_body_with_its_longest_words() {
+fn the_questions_past_a_page_fit_the_hosts_body_with_their_longest_words() {
     let m = committed();
     let list = corpus::persisted().expect("the persisted list validates");
-    let (name, most) = ("ChangeCloses", 2_000);
-    let document = list.iter().find(|o| o.name == name).expect(name);
-    let route = m.routes.iter().find(|r| r.operation == name).expect(name);
-    let given: Vec<String> = route
-        .variables
-        .iter()
-        .map(|v| format!("\"{}\":{}", v.name, longest(&v.ty)))
-        .collect();
-    let text = Value::from(document.text.as_str()).to_string();
-    let body = format!(
-        "{{\"operationName\":\"{name}\",\"query\":{text},\"variables\":{{{}}}}}",
-        given.join(",")
-    );
-    assert!(serde_json::from_str::<Value>(&body).is_ok(), "{body}");
-    assert!(
-        body.len() <= most && most <= 20_480,
-        "{name}: {}",
-        body.len()
-    );
+    for (name, most) in [
+        ("ChangeCloses", 2_000),
+        ("OpenPulls", 2_050),
+        ("TicketClosers", 2_900),
+    ] {
+        let document = list.iter().find(|o| o.name == name).expect(name);
+        let route = m.routes.iter().find(|r| r.operation == name).expect(name);
+        let given: Vec<String> = route
+            .variables
+            .iter()
+            .map(|v| format!("\"{}\":{}", v.name, longest(&v.ty)))
+            .collect();
+        let text = Value::from(document.text.as_str()).to_string();
+        let body = format!(
+            "{{\"operationName\":\"{name}\",\"query\":{text},\"variables\":{{{}}}}}",
+            given.join(",")
+        );
+        assert!(serde_json::from_str::<Value>(&body).is_ok(), "{body}");
+        assert!(
+            body.len() <= most && most <= 20_480,
+            "{name}: {}",
+            body.len()
+        );
+    }
 }
 
 /// An operation the corpus does not hold builds nothing: a graphql route
@@ -511,11 +546,13 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
 /// comment edits walk carries between pages, the walks of the last
 /// window carry on the two last-page documents, and the walks of the
 /// whole window on the two forward ones.
-const MARK_EXCEPTIONS: [(&str, &str); 12] = [
+const MARK_EXCEPTIONS: [(&str, &str); 14] = [
     ("IssueCommentEdits", "cursor"),
     ("IssueCommentEditsPage", "cursor"),
     ("IssueEvents", "cursor"),
     ("IssueEventsLast", "cursor"),
+    ("IssueEventsMoved", "cursor"),
+    ("IssueEventsLastMoved", "cursor"),
     ("PullEvents", "cursor"),
     ("PullEventsLast", "cursor"),
     ("IssueList", "cursor"),
@@ -533,7 +570,7 @@ const MARK_EXCEPTIONS: [(&str, &str); 12] = [
 /// the rules of the table for words of its kind; the closed stamp needs
 /// no row, its `DateTime!` and the table's `datetime` agree, and the
 /// milestone of the target stays the port call's word. Beside these the
-/// two documents of the deltas, whose paging cursors are likewise plain
+/// four documents of the deltas, whose paging cursors are likewise plain
 /// `String`s of their documents held to the table's word `cursor`, the
 /// words the component gives itself as it pages the lists over (the
 /// deltas' own passes, tehas-app/tehas-plugin-github#143), and the
@@ -547,13 +584,15 @@ const MARK_EXCEPTIONS: [(&str, &str); 12] = [
 /// and the page mark the tags walk carries on the tags document and
 /// its time-ordered twin, and the one the labels walk carries on its
 /// two documents.
-const CURSOR_EXCEPTIONS: [(&str, &str); 32] = [
+const CURSOR_EXCEPTIONS: [(&str, &str); 40] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
     ("BoardTargetClosers", "after"),
     ("DeltaIssues", "cursor"),
     ("DeltaPullsOldest", "cursor"),
+    ("DeltaIssuesPage", "cursor"),
+    ("DeltaPullsOldestPage", "cursor"),
     ("PullsList", "after"),
     ("PullsListBodies", "after"),
     ("PullsListViewer", "after"),
@@ -566,6 +605,8 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 32] = [
     ("BoardPullsFiles", "cursor"),
     ("BoardMoreFiles", "files"),
     ("ChangeCloses", "after"),
+    ("OpenPulls", "after"),
+    ("TicketClosers", "after"),
     ("OpenWork", "cursor"),
     ("OpenWorkEvents", "cursor"),
     ("OpenWorkChanges", "cursor"),
@@ -574,6 +615,10 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 32] = [
     ("OpenWorkChangesNotes", "cursor"),
     ("OpenWorkEventsNotes", "cursor"),
     ("OpenWorkEventsChangesNotes", "cursor"),
+    ("OpenWorkEventsMoved", "cursor"),
+    ("OpenWorkEventsChangesMoved", "cursor"),
+    ("OpenWorkEventsNotesMoved", "cursor"),
+    ("OpenWorkEventsChangesNotesMoved", "cursor"),
     ("OneTicketNotes", "before"),
     ("Tags", "after"),
     ("BranchChecksPage", "after"),
@@ -587,7 +632,8 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 32] = [
 /// the committed plain word `datetime`, the shape the table's checks
 /// take (the deltas' own passes, tehas-app/tehas-plugin-github#143);
 /// any other stamp disagreement fails here.
-const SINCE_EXCEPTIONS: [(&str, &str); 1] = [("DeltaIssues", "since")];
+const SINCE_EXCEPTIONS: [(&str, &str); 2] =
+    [("DeltaIssues", "since"), ("DeltaIssuesPage", "since")];
 
 /// Whether the word is `text(N)` with N a positive integer, the table's
 /// own text.
@@ -732,7 +778,7 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
             .collect();
         for (name, document_ty) in &declared_vars {
             let held = table.remove(name.as_str());
-            if ID_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+            if ID_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str())) {
                 if document_ty != "[ID!]!" || held != Some("bigid") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no [ID!]! of the ruling",
@@ -743,8 +789,8 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 }
                 continue;
             }
-            if MARK_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str()))
-                || CURSOR_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str()))
+            if MARK_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str()))
+                || CURSOR_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str()))
             {
                 if document_ty != "String" || held != Some("cursor") {
                     failures.push(format!(
@@ -756,7 +802,7 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 }
                 continue;
             }
-            if SINCE_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+            if SINCE_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str())) {
                 if document_ty != "DateTime" || held != Some("datetime") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no DateTime of the ruling",
@@ -869,6 +915,22 @@ const HISTORY_READS: [&str; 8] = [
     "OpenWorkEventsChangesNotes",
 ];
 
+/// The reads that select a ticket's move into the project beside the
+/// fourteen kinds: the twins of the history reads an ask for the unknown
+/// kind takes, and the question of several tickets.
+const MOVE_READS: [&str; 7] = [
+    "IssueEventsMoved",
+    "IssueEventsLastMoved",
+    "OpenWorkEventsMoved",
+    "OpenWorkEventsChangesMoved",
+    "OpenWorkEventsNotesMoved",
+    "OpenWorkEventsChangesNotesMoved",
+    "WorkItems",
+];
+
+/// The row of a ticket's move, the last of the reads of [`MOVE_READS`].
+const MOVE_ROW: (&str, &str) = ("unknown", "TRANSFERRED_EVENT");
+
 /// The fourteen kinds of the history with the site's word for each, in
 /// the table's order: the kinds the caller's own kebab words, the
 /// words the site's upper form. The rows are closed.
@@ -891,20 +953,33 @@ const HISTORY_ROWS: [(&str, &str); 14] = [
 
 /// The law of the history's item type rows: each of the eight history
 /// reads carries the fourteen kinds as `words` rows of its `types`
-/// variable, the same rows in the same order, and no other variable of
-/// the table carries rows. The host turns the caller's words by them
+/// variable, the same rows in the same order, each of the reads that
+/// select a move the row of it after them, and no other variable of the
+/// table carries rows. Each of a read's rows is an item type its document
+/// selects by name. The host turns the caller's words by them
 /// once both halves stand: a named kind the rows do not carry leaves
 /// that route out of the call (tehas-app/tehas-plugin-github#230).
 #[test]
 fn the_history_reads_carry_the_fourteen_rows() {
     let m = committed();
     let mut carried = 0;
-    for name in HISTORY_READS {
-        let route = m
-            .routes
-            .iter()
-            .find(|r| r.operation == name)
-            .unwrap_or_else(|| panic!("{name} stands in no route of the table"));
+    let moved: Vec<(&str, &str)> = HISTORY_ROWS.into_iter().chain([MOVE_ROW]).collect();
+    let reads = HISTORY_READS
+        .into_iter()
+        .map(|name| (name, HISTORY_ROWS.to_vec()))
+        .chain(MOVE_READS.into_iter().map(|name| (name, moved.clone())));
+    let reads: Vec<(&str, Vec<(&str, &str)>)> = reads.collect();
+    for (name, _) in &reads {
+        assert!(
+            m.routes.iter().any(|r| r.operation == *name),
+            "{name} stands in no route of the table"
+        );
+    }
+    for route in &m.routes {
+        let name = route.operation.as_str();
+        let Some((_, want)) = reads.iter().find(|(read, _)| *read == standing(name)) else {
+            continue;
+        };
         let types: Vec<&Variable> = route
             .variables
             .iter()
@@ -920,7 +995,15 @@ fn the_history_reads_carry_the_fourteen_rows() {
             .iter()
             .map(|row| (row.kind.as_str(), row.word.as_str()))
             .collect();
-        assert_eq!(rows, HISTORY_ROWS.to_vec(), "{name}: its types rows differ");
+        assert_eq!(&rows, want, "{name}: its types rows differ");
+        let text = &corpus::document(name).expect("its document").text;
+        for (_, item) in rows {
+            let typename = github_adapter::reads_graphql::typename_of(item);
+            assert!(
+                text.contains(&format!("... on {typename} {{ createdAt")),
+                "{name}: {item} is not selected with its time"
+            );
+        }
         carried += 1;
     }
     let holding = m
@@ -931,7 +1014,7 @@ fn the_history_reads_carry_the_fourteen_rows() {
         .count();
     assert_eq!(
         holding, carried,
-        "a variable beside the eight history reads carries rows"
+        "a variable beside the history reads carries rows"
     );
 }
 

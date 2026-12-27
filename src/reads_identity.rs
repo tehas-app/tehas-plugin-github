@@ -38,8 +38,7 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_graphql::{folded, Got};
 use crate::reads_rest::issue::Ask;
-use crate::routes;
-use crate::routes::Call;
+use crate::routes::{self, no_words, Call};
 
 /// The account read of a numeric id.
 pub const ACCOUNT_BY_ID: &str = "identity.user_by_id";
@@ -86,21 +85,6 @@ fn unread(word: Unread) -> Outcome {
 fn word_call(name: &str, value: &str) -> Call {
     Call {
         arguments: vec![(name.to_string(), value.to_string())],
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
-/// The call of a route whose every word is the host's: no argument, no
-/// query, nothing of the caller. The standing permission route is that
-/// call's own: the taken login stands in the template for the host to
-/// fill, and a caller value for it builds nothing (the `taken` arms of
-/// [`crate::routes`], tehas-plugin-github#238).
-fn host_call() -> Call {
-    Call {
-        arguments: Vec::new(),
         query: Vec::new(),
         variables: Vec::new(),
         body: None,
@@ -378,7 +362,7 @@ enum Pass {
 /// account read, then the permission read of the same account under the
 /// credential the call took. Its route gives the component no word to
 /// name: the taken login is the call's own, and a caller value for it
-/// builds nothing ([`host_call`]). An organisation holds no standing of
+/// builds nothing ([`no_words`]). An organisation holds no standing of
 /// its own on a repository, and an App no collaborator permission: both
 /// answer `Standing::None` from the account read alone, without the
 /// permission read. The permission read finding nothing is `Unfound`:
@@ -395,7 +379,7 @@ fn standing_once<A: Ask>(host: &mut A, id: u64) -> Pass {
         }
         Err(word) => return Pass::Answer(Err(unread(word))),
     }
-    match host.ask(STANDING_PERMISSION, host_call()) {
+    match host.ask(STANDING_PERMISSION, no_words()) {
         Ok(answer) => Pass::Answer(read_permission(&answer.body, id).map_err(unread)),
         Err(Outcome::NotFound) => Pass::Unfound,
         Err(other) => Pass::Answer(Err(other)),
@@ -526,7 +510,7 @@ fn read_own(body: &[u8]) -> Got<(Holder, String, u64)> {
 /// account here: `NotFound`, as for the login read; a bot answers its
 /// kind, for the read says whose the token is and nothing else.
 pub fn me<A: Ask>(host: &mut A) -> Result<wit_site::Account, Outcome> {
-    let answer = host.ask(ME_PERSON, host_call())?;
+    let answer = host.ask(ME_PERSON, no_words())?;
     let (holder, said, id) = read_own(&answer.body).map_err(unread)?;
     let kind = match holder {
         Holder::User(_) => wit_out::AccountKind::Person,

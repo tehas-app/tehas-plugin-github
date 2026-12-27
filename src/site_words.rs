@@ -2,8 +2,8 @@
 //! a text names, the project a git remote names on the site's host, the
 //! address of a page, the check of a text for one of our markers, and
 //! the address git records for an account's commits. The rules are the
-//! factory's (its `console/ports/src/remote.rs`, `remote_repo` and
-//! `item_link`; its `console/src/queue.rs`, the list pages and `uri`;
+//! factory's (its `console/ports/src/remote.rs`, `remote_repo`;
+//! its `console/src/queue.rs`, the list pages and `uri`;
 //! its `console/ops/src/setup.rs`, the commit address) and industry's
 //! (its `crates/millwright/src/factory/read.rs`, `references` with
 //! `outside_code`, `number_at`, `repo_name` and `name_char`; its
@@ -18,8 +18,7 @@
 //!
 //! The value types are the module's own until the ports' shared types
 //! join with a later pass. The marker check is the crate's one check,
-//! called into `markers_edit` rather than copied (R1). Nothing calls
-//! this module yet: it is the realm half of a later method unit.
+//! called into `markers_edit` rather than copied (R1).
 
 /// The site's origin: every address these words builds stands on it.
 const SITE: &str = "https://github.com/";
@@ -187,39 +186,6 @@ pub fn named(text: &str, own: &str) -> Vec<Named> {
     found
 }
 
-/// The whole `address` read back as the one item it names, standing
-/// from its first byte to its last (the factory's `item_link`,
-/// remote.rs:77-108, held to the site's one host): an issue page names
-/// a ticket, a pull request page a change. An address around the page,
-/// a trailing slash, a query, an anchor that is no word, another kind
-/// of page, another host, and a number that is no number name nothing.
-pub fn item_at(address: &str, own: &str) -> Option<Named> {
-    let rest = address.strip_prefix(SITE)?;
-    let path = match rest.split_once('#') {
-        Some((path, anchor)) if anchor_ok(anchor) => path,
-        Some(_) => return None,
-        None => rest,
-    };
-    let mut parts = path.split('/');
-    let (Some(owner), Some(name), Some(kind), Some(number), None) = (
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-        parts.next(),
-    ) else {
-        return None;
-    };
-    let item = match kind {
-        "issues" => Item::Ticket(item_number(number)?),
-        "pull" => Item::Change(item_number(number)?),
-        _ => return None,
-    };
-    let project = format!("{owner}/{name}");
-    let own_flag = project.eq_ignore_ascii_case(own);
-    named_of(&project, own_flag, item, 0, address.len())
-}
-
 /// The project the git remote `remote` names on the site's host, as the
 /// site prints it (the factory's `remote_repo`, remote.rs:40-62, with
 /// industry's five forms, `remote_repo_path`): white space around the
@@ -362,24 +328,6 @@ fn repo_name(s: &str) -> Option<&str> {
     let (owner, name) = s.split_once('/')?;
     let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && p.chars().all(name_char);
     (ok(owner) && ok(name)).then_some(s)
-}
-
-/// An anchor a page may carry: not empty, ASCII letters, digits, `_`
-/// and `-` (remote.rs:125-130).
-fn anchor_ok(anchor: &str) -> bool {
-    !anchor.is_empty()
-        && anchor
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
-
-/// An item's number as a page writes it: ASCII digits, no leading
-/// zero, not zero, at most `u64::MAX` (remote.rs:134-139).
-fn item_number(word: &str) -> Option<u64> {
-    if word.starts_with('0') || !word.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    word.parse::<u64>().ok()
 }
 
 /// `text` as one part of a page's query (the factory's `uri`,

@@ -11,7 +11,7 @@ use crate::{
     unknown, Account, AccountId, Applied, At, Blobs, BlueprintNo, Body, Bound, Branch, ChangeNo,
     Cites, Comment, CommentId, CommitId, Cursor, Did, FileName, GitRemote, Got, Login, Mark,
     Marker, MarkerEdit, Outcome, Posted, ProjectId, ProjectName, Ref, Refusal, Relation, ReleaseId,
-    RepoPath, Reports, Rev, Secret, Sum, TagName, Token, Took, WebLink, Whole, Window,
+    RepoPath, Reports, Rev, Secret, Sum, TagName, Token, Took, Untold, WebLink, Whole, Window,
 };
 
 /// What the code host says of the project. `tracker-on`: the code host's
@@ -654,6 +654,21 @@ pub enum MergeHow {
     Unknown,
 }
 
+/// The ways the project's settings let a change merge: what
+/// `merge-ways` answers. A way the settings turn off is false.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct MergeWays {
+    /// With a merge commit.
+    pub merge: bool,
+    /// Its commits as one commit.
+    pub squash: bool,
+    /// Its commits on top of the base.
+    pub rebase: bool,
+}
+
+new!(MergeWays {}, merge, squash, rebase);
+
 /// Files committed on a fresh branch from `base`, and a change opened for
 /// them. Asked twice with the same inputs, it answers the same change while
 /// that change is open or merged. Once it was closed unmerged, the next ask
@@ -853,6 +868,21 @@ pub enum GitCredential {
 /// The code host port's reads. A handle is bound to one project, one actor
 /// and one caller name.
 pub trait CodeHost: Reports + Cites {
+    /// What the reads of this handle do not tell, for the actor it was
+    /// opened by, with no request: the same answer as long as the handle
+    /// lives. A field named here says nothing where it stands empty: a
+    /// caller tells it as not known, never as none, and takes no text for
+    /// unedited by it. Empty when the reads tell all their records hold. A
+    /// handle of the factory's own account, `ours` or `given`, answers
+    /// empty: a site whose reads cannot tell such a handle all of it has no
+    /// reads for it. Where one names anything, the host refuses its reads,
+    /// `refused` of `unsupported`, so no decision stands on a field that is
+    /// not told. For a component without this function, the host takes a
+    /// person's handle as one that names both `text-edits` and `closes`.
+    /// Added 2026-12-24.
+    fn untold(&self) -> Vec<Untold> {
+        Untold::unsaid()
+    }
     /// What the code host says of the project.
     fn facts(&mut self) -> Got<Facts>;
     /// The commit a branch points at; None when there is no such branch.
@@ -865,11 +895,13 @@ pub trait CodeHost: Reports + Cites {
     fn change(&mut self, no: ChangeNo, bound: Bound) -> Got<Change>;
     /// The files a change changes, whole.
     fn changed_files(&mut self, no: ChangeNo, bound: Bound) -> Got<Whole<ChangedFile>>;
-    /// A change's events, oldest first in the site's order: every kind the
-    /// site records. An adapter that cannot give a kind refuses the read
-    /// `refused` of `unsupported`; it never leaves one out (Decided 124). `at`
-    /// does not order them; `more` may be true where only items the adapter
-    /// leaves out remain (Decided 126).
+    /// A change's events, oldest first in the site's order: every kind
+    /// `ChangeHappened` names. An adapter that cannot give one of them refuses
+    /// the read `refused` of `unsupported`; it never leaves one out (Decided
+    /// 124). An event of any other kind may be left out, and so are a review
+    /// not yet submitted and a label no mark can have. `at` does not order
+    /// them; `more` may be true where only items the adapter leaves out remain
+    /// (Decided 126).
     fn activity(&mut self, no: ChangeNo, window: Window) -> Got<Took<ChangeEvent>>;
     /// The reviews of a change, whole, oldest first: what each reviewer
     /// said, never the notes they left on files, which are
@@ -981,6 +1013,19 @@ pub trait CodeHost: Reports + Cites {
     fn delta(&mut self, from: Option<&Cursor>, bound: Bound) -> Got<ChangeDelta>;
     /// The remote for git, with a credential for this handle's actor.
     fn remote(&mut self, access: Access) -> Got<Remote>;
+    /// A change's diff, as the site renders it, into `into`, within a size
+    /// and time limit: past `limit`, `unread` of `too-large`, and what
+    /// `into` holds is no whole diff. A host that gives no diff answers
+    /// `refused` of `unsupported`. Added 2026-12-21.
+    fn diff(&mut self, no: ChangeNo, limit: u64, into: &mut dyn std::io::Write) -> Did {
+        let _ = (no, limit, into);
+        Err(Outcome::Refused(Refusal::Unsupported))
+    }
+    /// The ways the project's settings let a change merge. A host that
+    /// cannot tell answers `refused` of `unsupported`. Added 2026-12-21.
+    fn merge_ways(&mut self) -> Got<MergeWays> {
+        Err(Outcome::Refused(Refusal::Unsupported))
+    }
 }
 
 /// The code host port's writes.
@@ -1010,7 +1055,10 @@ pub trait CodeHostWrites: CodeHost {
     /// Close a change unmerged.
     fn close_change(&mut self, no: ChangeNo) -> Did;
     /// Merge only if the head is still `head`: `conflict` of `head-moved` if
-    /// not.
+    /// not. A change already merged at `head` is done: nothing more is
+    /// merged. It is not held to a base: `merge-as` is. Retiring: a caller
+    /// asks `merge-as` where the site serves it, and `merge` leaves with the
+    /// world's next major.
     fn merge(&mut self, no: ChangeNo, head: &CommitId, how: MergeHow) -> Did;
     /// The whole bump, idempotent by its inputs while its change is open
     /// or merged (see `proposal`). A branch already there is handled by
@@ -1023,4 +1071,59 @@ pub trait CodeHostWrites: CodeHost {
     /// Same tag on the same commit is done; elsewhere `conflict` of
     /// `elsewhere`.
     fn tag(&mut self, name: &TagName, at: &CommitId) -> Did;
+    /// Make an open change a draft (`draft` true) or ready for review
+    /// (false). A change already so is done. A change not open is
+    /// `refused` of `invalid`. A host that has no drafts answers `refused`
+    /// of `unsupported`. Added 2026-12-21.
+    fn set_draft(&mut self, no: ChangeNo, draft: bool) -> Did {
+        let _ = (no, draft);
+        Err(Outcome::Refused(Refusal::Unsupported))
+    }
+    /// `merge`, held to a base, with two more asks. `base` is the branch the
+    /// caller checked the change against. A change that merges into another
+    /// branch, open or merged at `head`, is `conflict` of `changed`, and
+    /// nothing is merged or deleted. An adapter for a site that cannot hold
+    /// the merge to a base reads the change first; a change of base between
+    /// that read and the merge is not excluded. `subject` is the subject of
+    /// the commit the merge makes, where the site lets it be set: where it
+    /// cannot, as for a rebase, the merge is `refused` of `unsupported`
+    /// before any request; an empty subject, or one of more than a line, is
+    /// `refused` of `invalid`. `drop-head` asks that the change's branch be
+    /// deleted too, only after the merge succeeded, only while it points at
+    /// `head`, and only a branch of this project. Asked with `drop-head` for
+    /// a change whose branch is the project's default branch, or whose head
+    /// is in another project, the call is `refused` of `invalid` and merges
+    /// nothing. The answer names the change's branch where it was to be
+    /// deleted and still stands, or may still stand; none otherwise. The
+    /// merge is done all the same: a caller never merges again for it. A
+    /// site that cannot hold the delete to `head` deletes nothing and names
+    /// the branch. The head pin is `merge`'s, and is compared first: at a
+    /// head that moved, `conflict` of `head-moved`, nothing merged and
+    /// nothing deleted. A change already merged at `head` into `base` is
+    /// done again: nothing more is merged, and `drop-head` is served and
+    /// answered as the first time. A change merged at another head, or
+    /// closed unmerged, is `refused` of `not-mergeable`. A host that cannot
+    /// merge this way at all answers `refused` of `unsupported`. Added
+    /// 2026-12-21.
+    fn merge_as(
+        &mut self,
+        no: ChangeNo,
+        head: &CommitId,
+        base: &Branch,
+        how: MergeHow,
+        subject: Option<&str>,
+        drop_head: bool,
+    ) -> Got<Option<Branch>> {
+        let _ = (no, head, base, how, subject, drop_head);
+        Err(Outcome::Refused(Refusal::Unsupported))
+    }
+    /// Whether `merge_as` may be asked of this handle at all, told with
+    /// nothing sent: `refused` of `unsupported` where it cannot be, as of a
+    /// host built before `merge_as` was. Ok says no more than that it may
+    /// be asked: the merge still answers for itself. A guard that reads
+    /// before it lets a merge-as through asks this first, so such a host
+    /// is sent nothing. Added 2026-12-22.
+    fn merges_as(&mut self) -> Did {
+        Ok(())
+    }
 }

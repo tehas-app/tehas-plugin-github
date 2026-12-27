@@ -1,0 +1,16 @@
+{
+  "name": "code-host-writes.merge_as",
+  "order": 685,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "pulls.get",
+      "pulls.merge",
+      "git.ref.get"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

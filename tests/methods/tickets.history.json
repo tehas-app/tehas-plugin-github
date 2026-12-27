@@ -2,10 +2,14 @@
   "name": "tickets.history",
   "reads": [
     "IssueEvents",
-    "IssueEventsLast"
+    "IssueEventsLast",
+    "IssueEventsMoved",
+    "IssueEventsLastMoved"
   ],
   "entry_rows": [
     "tickets.history",
-    "tickets.history-last"
+    "tickets.history-last",
+    "tickets.history-moved",
+    "tickets.history-last-moved"
   ]
 }

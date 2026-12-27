@@ -90,7 +90,38 @@
 //!   the plugin asks it. Else one
 //!   `PUT` of `pulls.merge` gives the head and the way, its 409 the
 //!   same race the read before held, and its 405 the site's own
-//!   `Refused(NotMergeable)`, what it says it will not merge.
+//!   `Refused(NotMergeable)`, what it says it will not merge. One that
+//!   may have landed, or whose answer does not read, is settled as
+//!   merged only by a read that says it merged at that head; so is one
+//!   GitHub refused by its 405 or 409, since another call may have
+//!   merged the change after the read before.
+//! - A merge with a subject (`merge-as`) is that merge, the one body of
+//!   both, with the subject as `commit_title`. GitHub's description of
+//!   the route calls `commit_title` the title for the automatic commit
+//!   message and `commit_message` extra detail to append to it, and does
+//!   not say what the body is when a title comes alone. The component
+//!   sends no `commit_message`, so the body stays GitHub's own. A subject
+//!   on a rebase is `Refused(Unsupported)`: a rebase makes no commit of
+//!   its own. An empty subject, or one with a line end, another control
+//!   character or a mark that turns the direction of the text, is
+//!   `Refused(Invalid)`. Both are answered before any request.
+//! - `merge-as` is held to the branch the caller names as its base: the
+//!   read before the merge compares the head first and then the base, and
+//!   a change that merges, or was merged, into another branch is
+//!   `Conflict(Changed)`, nothing merged. GitHub's merge takes the head
+//!   to hold it to and no base, so a base changed between that read and
+//!   the merge is not excluded. A merge that was sent, its answer lost or
+//!   not readable, and the change then found merged at the head into
+//!   another base, is `sent: Maybe`: this merge may be the one that did
+//!   it, and a conflict would say that nothing was merged. After GitHub's
+//!   405 or 409, which say that this merge was not made, a change that
+//!   merges into another branch by now is `Conflict(Changed)`, though its
+//!   head moved as well.
+//! - `merge-as` asked to drop the head merges and deletes nothing:
+//!   GitHub's REST delete of a ref takes no commit to hold it to, so the
+//!   delete could take work pushed past the head. The answer names the
+//!   branch instead. A head in another project, and the project's default
+//!   branch, are `Refused(Invalid)` after the read, nothing merged.
 //! - A tag reads the tag (`git.get_ref`): the commit it names is done
 //!   with nothing sent, another is `Conflict(Elsewhere)`; else one
 //!   `POST` of `git.create_ref` makes `refs/tags/<name>` at the commit,
@@ -100,12 +131,12 @@
 //!   read of the item it wrote and never sent again.
 
 use serde_json::Value;
-use tehas_ports::{Lost, Outcome, Pool, Refusal, Unread};
+use tehas_ports::{Lost, Outcome, Passing, Pool, Refusal, Sent, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::{self, foreign_text};
-use crate::routes::{self, Call};
+use crate::routes::{self, plain_call, Call};
 use crate::status;
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Piece, Settled, Settler, Write, Writer};
@@ -143,6 +174,9 @@ const NOT_ACCESSIBLE: [&str; 2] = [
 ];
 /// The write of a merge.
 const MERGE: &str = "pulls.merge";
+/// The read of a branch's ref: whether the branch of a change merged
+/// before still stands.
+const BRANCH_REF: &str = "git.ref.get";
 /// The read of a tag's ref: before a tag, and its settle.
 const REF: &str = "git.get_ref";
 /// The write of a ref: the tag made.
@@ -322,7 +356,6 @@ pub fn edit_change<T: Transport>(
         pull_held_of(b, &number)
     }) {
         Ok(again) if holds(&again.title, &again.body) => Settled::Done(again.link),
-        Ok(again) if again.title == now.title && again.body == now.body => Settled::NotSent,
         _ => Settled::Unknown,
     };
     match w.send_settled(&write, read, |s| patched(settle(s)))? {
@@ -386,7 +419,6 @@ pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo
         pull_held_of(b, &number)
     }) {
         Ok(again) if again.state == State::Closed => Settled::Done(()),
-        Ok(again) if again.state == State::Open => Settled::NotSent,
         _ => Settled::Unknown,
     };
     match w.send_settled(&write, read, |s| patched(settle(s)))? {
@@ -425,18 +457,156 @@ pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo
 /// `Refused(NotMergeable)`, and an unknown way is `Refused(Invalid)`
 /// before any request, as the site's default way is
 /// `Refused(Unsupported)`: no REST answer names it. Else one `PUT` of
-/// `pulls.merge` gives the head and the way; its 409 is the race
+/// `pulls.merge` gives the head and the way, and the subject where
+/// [`merge_as`] has one; its 409 is the race
 /// GitHub answers the same way the read did; its 405 is the site's own
 /// refusal to merge the change, `Refused(NotMergeable)`, the answer it
 /// gave the read before the send for a change it said it could not
 /// merge; a 2xx that says it did not merge is `Refused(NotMergeable)`;
-/// one that may have landed is settled by one read of the change.
+/// one that may have landed, or whose answer does not read, is settled by
+/// one read of the change, done only where that read says it merged at
+/// `head`; an answer that does not read stays `Unread` otherwise. The 405
+/// and the 409 are looked up by the same one read, since another call may
+/// have merged the change at `head` after the read before; where it did
+/// not, they stand.
 pub fn merge<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::ChangeNo,
     head: &wit_site::CommitId,
     how: wit_site::MergeHow,
 ) -> Did<()> {
+    merge_at(w, no, head, None, how, None, false).map(|_| ())
+}
+
+/// `code_host_writes.merge-as`: [`merge`], with `subject` as the subject
+/// of the commit the merge makes. The answer is the change's branch where
+/// `drop_head` asked it deleted and it still stands or may still stand,
+/// and none otherwise; the merge is done either way.
+///
+/// What it refuses of its own words it refuses before any request, and
+/// the first that holds is the answer: a way this copy does not know is
+/// `Refused(Invalid)`, whatever else the call asks; a subject on a rebase
+/// is `Refused(Unsupported)`, an empty one too (tehas-ports' fake); an
+/// empty subject, or one with a character [`no_subject_holds`] names, is
+/// `Refused(Invalid)`. A subject goes as given, an outer space with it. Then
+/// [`merge`]'s own rules, with two more after its read: one where
+/// `drop_head` is asked ([`own_branch_of`]), and, once the head is held,
+/// that the change merges into `base` ([`Held::merges_into`]), else
+/// `Conflict(Changed)` with nothing merged. A base changed between that
+/// read and the merge is not excluded: GitHub's merge takes no base. What
+/// the read after a lost or refused merge says of the base is the module's
+/// own rule, above.
+///
+/// No branch is deleted ([`still_there`]).
+pub fn merge_as<T: Transport>(
+    w: &mut Writer<'_, T>,
+    no: &wit_site::ChangeNo,
+    head: &wit_site::CommitId,
+    base: &wit_site::Branch,
+    how: wit_site::MergeHow,
+    subject: Option<&str>,
+    drop_head: bool,
+) -> Did<Option<wit_site::Branch>> {
+    if matches!(how, wit_site::MergeHow::Unknown) {
+        return Err(invalid());
+    }
+    if let Some(line) = subject {
+        if matches!(how, wit_site::MergeHow::Rebase) {
+            return writes_rest::unsupported();
+        }
+        if line.trim().is_empty() || line.contains(no_subject_holds) {
+            return Err(invalid());
+        }
+    }
+    let merged = merge_at(w, no, head, Some(base), how, subject, drop_head)?;
+    Ok(still_there(w, merged))
+}
+
+/// A character no subject holds: a line end, by Unicode's own list, since
+/// a subject is one line; any other control character; and a mark that
+/// turns the direction of the text, which shows a log's reader other words
+/// than it holds.
+fn no_subject_holds(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{61c}'
+                | '\u{2028}' | '\u{2029}'
+                | '\u{200e}' | '\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// A change merged at the head asked: by this call or before it, and its
+/// own branch where the call asked the branch dropped.
+enum Merged {
+    Now(Option<String>),
+    Before(Option<String>),
+}
+
+/// The branch a merge that asked it dropped leaves, the one place that
+/// says what `drop-head` answers. Nothing deletes it: GitHub's REST
+/// delete of a ref takes no commit to hold it to
+/// (tehas-app/tehas-plugin-github#372). After this call's own merge the
+/// branch is named with no further request, so nothing that fails after
+/// the merge can hide it. Of a change merged before, one read of the ref
+/// tells: GitHub's word that it holds no such ref is none, and every
+/// other answer, a failure too, leaves a branch that may still stand.
+fn still_there<T: Transport>(w: &mut Writer<'_, T>, merged: Merged) -> Option<String> {
+    match merged {
+        Merged::Now(branch) => branch,
+        Merged::Before(branch) => branch.filter(|name| {
+            let call = plain_call(vec![("ref".to_string(), format!("heads/{name}"))]);
+            w.read(BRANCH_REF, &call, |_, _, _| Ok(())) != Err(Outcome::NotFound)
+        }),
+    }
+}
+
+/// The branch a merge may be asked to drop, from GitHub's answer `bytes`
+/// of the pull request, which [`pull_held_of`] has held to its own
+/// project: the head's name. A head in another project, one whose
+/// repository is gone (GitHub answers null) among them, and the project's
+/// default branch are `Refused(Invalid)`; an answer that does not say
+/// where the head is, or which branch is the default, is
+/// `Unread(Malformed)`.
+fn own_branch_of(bytes: &[u8]) -> Did<String> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+    let at = |path: &str| v.pointer(path);
+    let text = |path: &str| {
+        at(path)
+            .and_then(Value::as_str)
+            .filter(|word| !word.is_empty())
+            .ok_or_else(malformed)
+    };
+    if at("/head/repo").is_some_and(Value::is_null) {
+        return Err(invalid());
+    }
+    let own = text("/base/repo/full_name")?;
+    if !text("/head/repo/full_name")?.eq_ignore_ascii_case(own) {
+        return Err(invalid());
+    }
+    let branch = text("/head/ref")?;
+    if branch == text("/base/repo/default_branch")? {
+        return Err(invalid());
+    }
+    Ok(branch.to_string())
+}
+
+/// The one body of [`merge`] and [`merge_as`]: the change `no` merged at
+/// `head`, into `base` alone where one is given, its commit's subject
+/// `subject` where one is given. With `drop_head` the read also answers
+/// the change's own branch, or refuses one that may not be dropped, before
+/// anything is merged.
+fn merge_at<T: Transport>(
+    w: &mut Writer<'_, T>,
+    no: &wit_site::ChangeNo,
+    head: &wit_site::CommitId,
+    base: Option<&wit_site::Branch>,
+    how: wit_site::MergeHow,
+    subject: Option<&str>,
+    drop_head: bool,
+) -> Did<Merged> {
     // The way named by the call. The site's default is refused: GitHub
     // names it in GraphQL alone (`viewerDefaultMergeMethod`), its REST
     // answer of a pull request holds no such field, and a way guessed
@@ -453,17 +623,28 @@ pub fn merge<T: Transport>(
     if !commit_word(head) {
         return Err(invalid());
     }
-    let now = pull_held(w, &number)?;
-    let at_head = head.eq_ignore_ascii_case(&now.head);
+    let (now, branch) = w
+        .read(PULL, &pull_call(&number), |_, _, b| {
+            let held = pull_held_of(b, &number)?;
+            let branch = drop_head.then(|| own_branch_of(b)).transpose()?;
+            Ok((held, branch))
+        })
+        .map_err(unsent)?;
+    let at_head = |at: &Held| head.eq_ignore_ascii_case(&at.head);
+    // The head first, then the base.
     match now.state {
-        State::Merged if at_head => return Ok(()),
+        State::Merged if at_head(&now) => {}
         State::Merged | State::Closed => {
             return Err(Outcome::Refused(Refusal::NotMergeable));
         }
-        State::Open => {}
+        State::Open if at_head(&now) => {}
+        State::Open => return Err(Outcome::Conflict(Lost::HeadMoved)),
     }
-    if !at_head {
-        return Err(Outcome::Conflict(Lost::HeadMoved));
+    if !now.merges_into(base)? {
+        return Err(Outcome::Conflict(Lost::Changed));
+    }
+    if now.state == State::Merged {
+        return Ok(Merged::Before(branch));
     }
     if now.draft {
         return Err(Outcome::Refused(Refusal::NotMergeable));
@@ -474,17 +655,23 @@ pub fn merge<T: Transport>(
     if now.mergeable == Some(false) {
         return Err(Outcome::Refused(Refusal::NotMergeable));
     }
+    let mut fields = vec![
+        ("sha", Field::Given(head.to_string())),
+        ("merge_method", Field::Word(method)),
+    ];
+    if let Some(line) = subject {
+        fields.push(("commit_title", Field::Given(line.to_string())));
+    }
     let write = Write {
         operation: MERGE,
         arguments: bound(&number),
-        body: Some(vec![
-            ("sha", Field::Given(head.to_string())),
-            ("merge_method", Field::Word(method)),
-        ]),
+        body: Some(fields),
         trigger: None,
         taken: Some(409),
     };
+    let mut refused = false;
     let read = |status: u16, _: &[(String, String)], bytes: &[u8]| {
+        refused = matches!(status, 405 | 409);
         if status == 409 {
             return Err(Outcome::Conflict(Lost::HeadMoved));
         }
@@ -502,13 +689,71 @@ pub fn merge<T: Transport>(
             None => Err(malformed()),
         }
     };
-    let settle = |s: &mut Settler<'_, T>| match s.read(PULL, &pull_call(&number), |_, _, b| {
-        pull_held_of(b, &number)
-    }) {
-        Ok(again) if again.state == State::Merged => Settled::Done(()),
-        _ => Settled::Unknown,
+    // Merged at another head, or into another base than the one named, is
+    // not the merge asked.
+    let merged_here = |again: &Held| again.state == State::Merged && at_head(again);
+    let landed = |again: &Did<Held>| {
+        again
+            .as_ref()
+            .is_ok_and(|again| merged_here(again) && again.merges_into(base) == Ok(true))
     };
-    w.send_settled(&write, read, settle)
+    let settle = |s: &mut Settler<'_, T>| {
+        if landed(&s.read(PULL, &pull_call(&number), |_, _, b| {
+            pull_held_of(b, &number)
+        })) {
+            Settled::Done(())
+        } else {
+            Settled::Unknown
+        }
+    };
+    let met = match w.send_settled(&write, read, settle) {
+        Ok(()) => return Ok(Merged::Now(branch)),
+        Err(met) => met,
+    };
+    // Two kinds of answer may stand beside a merge at the head asked, and
+    // no settle read was made for either, so the one is made here. Where
+    // it does not say so, the answer stands as it was met.
+    let merged: fn(Option<String>) -> Merged = if refused {
+        // GitHub refuses a change that is merged already, and another
+        // call may have merged this one after the read before.
+        Merged::Before
+    } else if matches!(met, Outcome::Unread(_)) {
+        // An answer that does not read may hide a merge that was made.
+        // Some hide none, a request the host cut before it left or a
+        // status with no row of its own, and the read tells those too.
+        Merged::Now
+    } else {
+        return Err(met);
+    };
+    let again = w.read(PULL, &pull_call(&number), |_, _, b| {
+        pull_held_of(b, &number)
+    });
+    if landed(&again) {
+        return Ok(merged(branch));
+    }
+    let Ok(again) = again else {
+        return Err(met);
+    };
+    Err(if refused {
+        // This merge was not made. Where the change merges into another
+        // branch by now, that is what the caller has to know, though the
+        // head moved as well.
+        let stands = again.state == State::Open || merged_here(&again);
+        if stands && again.merges_into(base) == Ok(false) {
+            Outcome::Conflict(Lost::Changed)
+        } else {
+            met
+        }
+    } else if merged_here(&again) {
+        // Merged at the head, and not into the base named: this merge may
+        // be the one that did it, so it may be made.
+        Outcome::Unavailable {
+            why: Passing::Server,
+            sent: Sent::Maybe,
+        }
+    } else {
+        met
+    })
 }
 
 /// `code_host_writes.tag`: the tag `name` made at `at`
@@ -594,8 +839,8 @@ enum State {
 
 /// A pull request as the read before a write gives it (the built-in
 /// adapter's `PullHeld`): its state, its title and body, its link,
-/// whether it is a draft, the commit its head names, and whether the
-/// site says it can merge, where it says.
+/// whether it is a draft, the commit its head names, the branch it
+/// merges into, and whether the site says it can merge, where it says.
 struct Held {
     state: State,
     title: String,
@@ -603,7 +848,21 @@ struct Held {
     link: String,
     draft: bool,
     head: String,
+    /// The branch it merges into, where the answer names one.
+    base: Option<String>,
     mergeable: Option<bool>,
+}
+
+impl Held {
+    /// Whether the change merges, or was merged, into `base`; true where
+    /// the call names none. A branch's name in another case is another
+    /// branch. An answer that names no base is `Unread(Malformed)`.
+    fn merges_into(&self, base: Option<&wit_site::Branch>) -> Did<bool> {
+        let Some(asked) = base else {
+            return Ok(true);
+        };
+        Ok(self.base.as_ref().ok_or_else(malformed)? == asked)
+    }
 }
 
 /// The pull request `number` read before a write on it; a failure of
@@ -699,6 +958,11 @@ fn pull_held_of(bytes: &[u8], number: &str) -> Did<Held> {
         link: link.to_string(),
         draft,
         head: head.to_string(),
+        base: v
+            .pointer("/base/ref")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string),
         mergeable,
     })
 }
@@ -715,7 +979,6 @@ enum Patched<V> {
 fn patched<V>(settled: Settled<V>) -> Settled<Patched<V>> {
     match settled {
         Settled::Done(value) => Settled::Done(Patched::Done(value)),
-        Settled::NotSent => Settled::NotSent,
         Settled::Unknown => Settled::Unknown,
     }
 }
@@ -1371,16 +1634,6 @@ fn arguments(number: &str) -> Vec<(String, String)> {
 /// tehas-app/tehas-factory#4684), which the host fills and holds to the call's own.
 fn bound(number: &str) -> Vec<(String, String)> {
     vec![("no".to_string(), number.to_string())]
-}
-
-fn plain_call(arguments: Vec<(String, String)>) -> Call {
-    Call {
-        arguments,
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
 }
 
 /// The bytes the pieces of one text field join to.

@@ -17,6 +17,7 @@ use github_adapter::bindings::tehas::adapter::outcome::{
     Act, Happened, Mergeable, NotMergeable, RefBlueprintNo,
 };
 use github_adapter::reads_open_work;
+use github_adapter::ticket_closers::is_note;
 use serde_json::{json, Value};
 use tehas_ports::Unread;
 
@@ -246,8 +247,8 @@ fn work_node(number: u64, labels: &Value, events: &Value, closers: &Value) -> Va
         "editor": null,
         "comments": {"totalCount": 0},
         "assignees": {"totalCount": 0, "nodes": []},
-        "blockedBy": {"totalCount": 0, "nodes": []},
-        "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "issueDependenciesSummary": {"blockedBy": 0}, "blockedBy": {"totalCount": 0, "nodes": []},
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
         "mentions": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
         "events": events,
         "closedByPullRequestsReferences": closers,
@@ -295,6 +296,52 @@ fn one_item(node: &Value) -> Vec<u8> {
 fn without(mut node: Value, key: &str) -> Value {
     node.as_object_mut().expect("a node").remove(key);
     node
+}
+
+/// An edit of a blueprint, and of a change beside it, whose account the site
+/// no longer names is told as the ghost's, in the second of its making too.
+#[test]
+fn reads_open_work_an_edit_by_an_account_that_is_gone_is_the_ghosts() {
+    let mut change = closer(21, "OPEN", 7001, 7);
+    change["lastEditedAt"] = change["createdAt"].clone();
+    let closers = json!({"totalCount": 1, "nodes": [change]});
+    let mut node = work_node(7, &nothing(), &no_events(), &closers);
+    node["lastEditedAt"] = node["createdAt"].clone();
+    let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
+    let item = got[0].1.as_ref().expect("the item");
+    let (blueprint, change) = (&item.blueprints[0], &item.changes.items[0]);
+    for (editor, edited, created) in [
+        (&blueprint.editor, blueprint.edited, blueprint.created),
+        (&change.editor, change.edited, change.created),
+    ] {
+        let editor = editor.as_ref().expect("the ghost, never no one");
+        assert_eq!((editor.login.as_str(), &editor.id), ("ghost", &None));
+        assert_eq!(edited, Some(created));
+    }
+}
+
+/// A note that was never edited has no editor and no time of an edit, not the
+/// ghost's either; its markers stand. An edit whose account the site no
+/// longer names is the ghost's, and its markers do not.
+#[test]
+fn reads_open_work_a_note_never_edited_has_no_editor() {
+    let at = "2026-01-03T01:00:00Z";
+    let note = |id: u64, edited: Value| {
+        json!({"databaseId": id, "createdAt": at, "lastEditedAt": edited, "editor": null,
+            "body": "Done.\n\n<!-- tehas:finish issue=7 result=opened -->",
+            "author": {"__typename": "Bot", "login": "dev-43[bot]", "databaseId": 43}})
+    };
+    let page = json!({"data": {"repository": {"issue": {"number": 7, "comments": {
+        "totalCount": 2, "nodes": [note(901, Value::Null), note(902, at.into())],
+        "pageInfo": {"hasPreviousPage": false, "startCursor": null}}}}}});
+    let link = "https://github.com/acme/widget/issues/7";
+    let got = reads_open_work::notes_page(page.to_string().as_bytes(), 7, link).expect("the notes");
+    let (never, gone) = (&got.items[0], &got.items[1]);
+    assert!(never.editor.is_none() && never.edited.is_none());
+    assert_eq!(never.markers.len(), 1);
+    let editor = gone.editor.as_ref().expect("the ghost, never no one");
+    assert_eq!((editor.login.as_str(), &editor.id), ("ghost", &None));
+    assert!(gone.edited.is_some() && gone.markers.is_empty());
 }
 
 /// The whole page read whole: two issues, each its own answer in the
@@ -422,12 +469,13 @@ fn reads_open_work_the_changes_page_reads_the_closing_changes_of_an_item() {
 /// The page with both, read from the recording: the plain issue holds
 /// its one-event history and an empty list of closers that the page
 /// vouches, and the issue whose closers pass the ten the page asked for
-/// fails its entry alone with the word for a list cut past the page.
+/// has those ten and the note that there are more, for its reader to settle.
 #[test]
 fn reads_open_work_the_recording_holds_the_page_with_both() {
-    let got =
-        reads_open_work::open_work_events_changes(&recorded("work/closing-many/work-first.json"))
-            .expect("the page");
+    let got = reads_open_work::open_work_events_changes(&recorded(
+        "counted/work/closing-many/work-first.json",
+    ))
+    .expect("the page");
     let numbers: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(numbers, ["3", "7"]);
     let three = got[0].1.as_ref().expect("the plain issue reads whole");
@@ -440,11 +488,9 @@ fn reads_open_work_the_recording_holds_the_page_with_both() {
         .collect();
     assert_eq!(words, ["marked:act:Approve"]);
     assert!(three.changes.items.is_empty() && !three.changes.more);
-    assert_eq!(
-        got[1].1.as_ref().err(),
-        Some(&Unread::Cut),
-        "eleven closers over the page of ten is a list cut past the one answer"
-    );
+    let seven = got[1].1.as_ref().expect("the ten of the page read whole");
+    let (notes, changes): (Vec<_>, Vec<_>) = seven.changes.items.iter().partition(|c| is_note(c));
+    assert_eq!((notes.len(), changes.len()), (1, 10));
 }
 
 /// An answer with a non-empty errors list is no answer at all: the
@@ -453,8 +499,8 @@ fn reads_open_work_the_recording_holds_the_page_with_both() {
 #[test]
 fn reads_open_work_an_answer_with_errors_fails_the_whole_page() {
     for file in [
-        "work/errors-beside-data/work-first.json",
-        "work/error-elsewhere/work-first.partial.json",
+        "counted/work/errors-beside-data/work-first.json",
+        "counted/work/error-elsewhere/work-first.partial.json",
     ] {
         let body = recorded(file);
         assert!(
@@ -521,9 +567,10 @@ fn reads_open_work_an_answer_that_is_no_page_fails_the_read() {
 /// second the removal is the newer, and the item does not read.
 #[test]
 fn reads_open_work_the_events_must_vouch_for_the_marks_the_item_carries() {
-    let got =
-        reads_open_work::open_work_events_changes(&recorded("work/marks-disagree/work-first.json"))
-            .expect("the page");
+    let got = reads_open_work::open_work_events_changes(&recorded(
+        "counted/work/marks-disagree/work-first.json",
+    ))
+    .expect("the page");
     assert_eq!(got[0].0, "3");
     assert!(got[0].1.is_ok(), "the vouched issue reads whole");
     assert_eq!(got[1].0, "17");
@@ -773,9 +820,10 @@ fn reads_open_work_each_reader_reads_its_document_and_no_other() {
 /// is the item's own word, not the page's; the other item reads whole.
 #[test]
 fn reads_open_work_a_closer_past_what_one_question_asks_fails_its_item() {
-    let got =
-        reads_open_work::open_work_events_changes(&recorded("work/closing-big/work-first.json"))
-            .expect("the page");
+    let got = reads_open_work::open_work_events_changes(&recorded(
+        "counted/work/closing-big/work-first.json",
+    ))
+    .expect("the page");
     assert!(got[0].1.is_ok(), "the issue with no closer reads whole");
     assert_eq!(
         got[1].1.as_ref().err(),
@@ -791,7 +839,7 @@ fn reads_open_work_a_closer_past_what_one_question_asks_fails_its_item() {
 /// as equal.
 #[test]
 fn reads_open_work_a_page_that_names_no_project_is_malformed() {
-    let body = recorded("work/closing-many/work-first.json");
+    let body = recorded("counted/work/closing-many/work-first.json");
     let mut answer: Value = serde_json::from_slice(&body).expect("the recording is json");
     let removed = answer["data"]["repository"]
         .as_object_mut()
@@ -841,9 +889,14 @@ fn reads_open_work_the_walked_page_gives_its_mark_and_its_items_each_alone() {
         ),
         &nothing(),
     );
-    let page =
-        reads_open_work::work_page(&work_body(&[plain, busy], 2, true), true, false, &[], false)
-            .expect("a page that says more follows is the walk's own shape");
+    let page = reads_open_work::work_page(
+        &work_body(&[plain, busy], 2, true),
+        reads_open_work::Events::Every,
+        false,
+        &[],
+        false,
+    )
+    .expect("a page that says more follows is the walk's own shape");
     assert_eq!(page.total, 2, "the site's count of the whole list");
     assert!(page.more, "the page says a further page follows");
     assert_eq!(page.cursor.as_deref(), Some("NA"), "and names the mark");
@@ -889,7 +942,9 @@ fn reads_open_work_a_carried_mark_named_in_marks_not_read_keeps_the_item_whole()
         &nothing(),
     );
     let body = work_body(&[node], 1, false);
-    let alone = reads_open_work::work_page(&body, true, false, &[], false).expect("the page reads");
+    let alone =
+        reads_open_work::work_page(&body, reads_open_work::Events::Every, false, &[], false)
+            .expect("the page reads");
     assert!(
         matches!(
             alone.items[0].answer,
@@ -902,8 +957,14 @@ fn reads_open_work_a_carried_mark_named_in_marks_not_read_keeps_the_item_whole()
         alone.items[0].apart.is_some(),
         "the unvouched marks stand outside the page: the ticket is busy"
     );
-    let stood_aside = reads_open_work::work_page(&body, true, false, &[label.to_string()], false)
-        .expect("the page reads");
+    let stood_aside = reads_open_work::work_page(
+        &body,
+        reads_open_work::Events::Every,
+        false,
+        &[label.to_string()],
+        false,
+    )
+    .expect("the page reads");
     assert!(
         matches!(
             stood_aside.items[0].answer,

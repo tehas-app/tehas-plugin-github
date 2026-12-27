@@ -10,10 +10,19 @@ mod blueprints;
 pub(crate) mod board;
 mod code_host;
 mod code_host_writes;
+mod deltas;
+mod editors;
 mod handle;
 mod identity;
+mod marked;
+mod runs;
+mod texts;
+mod ticket_reads;
 mod ticket_writes;
 mod tickets;
+mod unseen;
+mod work_items;
+mod writers;
 
 /// The fake host of one thread's law: the requests it was asked, and
 /// the replies it gives in turn, the last one again for every ask
@@ -74,13 +83,15 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
     })
 }
 
+/// The committed table. The gates of the host look into it at every request
+/// of every law, so it is read once.
+static TABLE: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(real_table::table);
+
 /// The operations the entry `entry` of the committed `methods` map
 /// lists: the routes the host lets a call of that entry send. An entry
 /// the map does not hold lists none, and the host lets it send nothing.
 fn entry_operations(entry: &str) -> Vec<String> {
-    let table: serde_json::Value =
-        serde_json::from_str(include_str!("../routes.json")).expect("the committed table");
-    table["methods"][entry]["operations"]
+    TABLE["methods"][entry]["operations"]
         .as_array()
         .map_or_else(Vec::new, |ops| {
             ops.iter()
@@ -162,6 +173,7 @@ fn every_port_method_of_an_entry_opens_its_call_first() {
         include_str!("code_host.rs"),
         include_str!("code_host_writes.rs"),
         include_str!("identity.rs"),
+        include_str!("runs.rs"),
         include_str!("ticket_writes.rs"),
         include_str!("tickets.rs"),
     ];
@@ -298,6 +310,30 @@ fn the_unit_laws_host_holds_a_request_to_the_call_in_flight() {
 /// until recordings of them land. The list shrinks as they land under
 /// tehas-app/tehas-factory#4606.
 const COMPOSING_LAWS: &[&str] = &[
+    // The items a token may not see: no answer to the documents that ask the
+    // summaries is recorded.
+    "an_open_one_the_token_may_not_see_is_told_and_a_closed_one_is_not",
+    "more_completed_parts_than_there_are_add_none_and_fail_no_read",
+    "a_ticket_without_its_count_is_unread",
+    "a_list_that_is_not_whole_keeps_its_word",
+    "a_list_of_several_pages_is_counted_once_and_whole",
+    "a_count_past_every_list_is_cut",
+    // A ticket's text and its last edit from one answer, and the marked
+    // search over edited texts: no recording of the document exists.
+    "a_tickets_text_and_its_last_edit_are_of_one_moment",
+    "a_text_question_without_an_answer_fails_the_read",
+    "a_ticket_whose_text_has_no_answer_takes_no_other_with_it",
+    "the_longest_text_is_given_whole_and_line_ends_move_no_revision",
+    "a_ticket_is_marked_by_the_text_of_its_last_edit",
+    "a_note_marks_only_where_its_text_is_the_one_of_its_last_edit",
+    "a_note_without_the_text_of_its_last_edit_refuses_where_its_editor_could_vouch",
+    // The editor of a text and the text from two answers of two moments.
+    "a_note_is_never_told_with_the_editor_of_another_text",
+    "a_note_edited_between_the_two_questions_is_told_with_its_editor",
+    "a_second_asking_without_an_answer_leaves_the_first_one",
+    "a_second_asking_keeps_the_reports_of_an_earlier_call",
+    "an_edit_without_a_version_to_hold_names_no_editor",
+    "a_note_has_the_time_of_the_edit_it_names",
     "a_batch_answers_each_asked_key_once_in_the_order_asked",
     "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
     "a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request",
@@ -422,13 +458,12 @@ const COMPOSING_LAWS: &[&str] = &[
     "find_marked_refuses_the_whole_call_when_an_edit_or_standing_ask_ends_not_found",
     "find_marked_refuses_the_whole_call_on_a_custom_role_answer_of_another_account",
     "find_marked_vouches_our_note_found_on_the_second_page_of_edits",
-    // The timed tags in the document's order: no recording of the
-    // time-ordered document's answer stands here yet.
-    "the_recent_tags_answer_the_timed_tags_in_the_documents_order",
-    // The untimed after the timed, each group keeping its order.
-    "the_recent_tags_put_the_untimed_after_the_timed_each_keeping_its_order",
-    // The cut to the first asked, `more` the page info's own word.
-    "the_recent_tags_are_cut_to_the_first_and_more_is_the_pages_word",
+    // The tags in the document's order, beside a made page the recorded one.
+    "the_recent_tags_answer_in_the_documents_order",
+    // A tag with no time of its own among the others.
+    "a_recent_tag_with_no_time_stands_by_its_commit",
+    // The cut to the first asked, `more` where one was left out.
+    "the_recent_tags_are_cut_to_the_first_and_more_says_one_was_left_out",
     // A page saying more on no cursor is the standing read's word.
     "a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word",
     // A refused page fails the call, never a short list.
@@ -596,6 +631,42 @@ const COMPOSING_LAWS: &[&str] = &[
     // page with a person's blocked marker in an issue's note window, which
     // no recording gives, as for the notes family above.
     "an_open_issues_notes_are_its_blueprints_comments_and_carry_a_persons_blocked_marker",
+    // Several tickets in one question, the parts' times, the label names
+    // and a ticket's move: no recording of their documents exists
+    // (tests/replay/NOT_SERVED.md names each).
+    "each_of_several_tickets_is_its_own_work_item",
+    "several_tickets_are_asked_in_one_question",
+    "ten_tickets_end_honestly_at_the_requests_of_a_call",
+    "a_question_that_fails_among_others_keeps_every_key_in_its_place",
+    "tickets_too_large_together_are_asked_one_by_one",
+    "ten_tickets_all_too_large_take_thirteen_requests",
+    "tickets_asked_one_by_one_end_honestly_at_the_requests_of_a_call",
+    "the_greatest_of_ten_tickets_is_cut_for_the_room_of_one_answer",
+    "a_ticket_that_grows_past_the_room_of_one_answer_is_cut_alone",
+    "a_change_of_many_links_reads_the_same_together_and_alone",
+    "a_moved_ticket_asks_for_no_links_beside_one_that_does",
+    "no_ticket_of_several_hides_a_change_whose_links_have_no_answer",
+    "no_links_are_asked_for_once_a_call_has_ended",
+    "ten_tickets_ask_thirteen_requests_at_most_with_links_among_them",
+    "tickets_asked_one_by_one_ask_for_links_after_eight_requests_at_most",
+    "an_error_of_one_ticket_is_its_own",
+    "a_fault_of_the_whole_question_is_every_tickets",
+    "a_fault_beside_the_question_leaves_the_tickets_read",
+    "a_ticket_the_requests_do_not_reach_is_cut_alone",
+    "an_ask_not_served_is_refused_for_every_ticket_with_nothing_sent",
+    "a_move_is_told_where_the_ask_names_the_unknown_kind",
+    "the_queue_asks_the_documents_of_a_move_for_the_unknown_kind_alone",
+    "a_page_too_large_is_asked_of_the_twin_that_carries_the_same",
+    "the_ports_laws_of_a_parts_time_hold",
+    "a_link_or_a_move_not_shown_is_cut_and_one_without_a_time_gives_none",
+    "a_move_counted_and_left_out_is_no_older_time",
+    "a_count_above_the_newest_event_leaves_its_time",
+    "a_move_into_the_project_is_the_unknown_kind_of_a_history",
+    "a_part_that_fails_fails_alone",
+    "a_fault_of_the_whole_question_is_every_parts",
+    "a_part_that_cannot_be_asked_sends_nothing",
+    "the_ports_laws_of_the_label_names_hold",
+    "the_label_names_walk_the_marks_pages",
     // The check suites of a branch's head past the first hundred: no
     // recording holds so many.
     "a_red_check_past_the_first_hundred_suites_is_a_fail",
@@ -700,7 +771,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_question_for_links_that_the_site_fails_leaves_that_change_out",
     "a_question_for_links_past_the_sites_limit_fails_the_read",
     "the_log_says_why_a_change_was_left_out",
-    "the_change_delta_asks_for_links_after_its_comments",
+    "the_change_delta_asks_for_links_before_its_comments",
     "a_change_of_many_labels_is_left_out_unless_it_is_asked_for",
     "the_board_asks_for_links_after_everything_else_of_its_changes",
     "the_board_asks_for_links_after_the_notes_of_its_tickets",
@@ -717,11 +788,11 @@ const COMPOSING_LAWS: &[&str] = &[
     "two_open_tickets_stand_without_a_change_that_was_left_out",
     "a_ticket_with_its_open_changes_alone_stands_without_one_from_a_fork",
     "a_ticket_keeps_the_word_of_its_page_that_there_are_more",
-    "where_the_branch_is_decides_alone_in_every_read_that_lists_changes",
     "a_change_that_is_left_out_takes_no_place_among_the_open_ones",
     "a_change_that_is_left_out_takes_no_place_in_the_window",
     "a_change_of_the_board_that_is_left_out_takes_no_place_in_the_bound",
     "a_change_that_is_left_out_takes_no_place_in_the_bound",
+    "where_the_branch_is_decides_alone_in_every_read_that_lists_changes",
     "the_questions_for_links_take_what_the_boards_own_pages_leave",
     "a_list_without_a_whole_change_of_the_repository_is_cut",
     "a_change_of_the_repository_has_all_the_questions_beside_one_from_a_fork",
@@ -744,6 +815,169 @@ const COMPOSING_LAWS: &[&str] = &[
     "one_ticket_says_that_a_change_of_it_was_left_out",
     "a_ticket_with_a_change_of_the_repository_not_whole_is_cut_alone",
     "the_siblings_of_a_long_list_are_found_by_what_they_close",
+    "eleven_changes_from_forks_leave_the_ticket_whole",
+    "a_ticket_asked_for_all_its_open_changes_gives_ten",
+    "ten_and_eleven_from_forks_answer_alike",
+    "a_change_of_the_repository_past_the_page_is_told",
+    "more_than_ten_of_the_repository_cut_their_ticket_alone",
+    "a_list_not_read_to_its_end_proves_nothing",
+    "a_question_for_the_open_changes_past_a_limit_fails_the_read",
+    "an_own_change_of_many_links_leaves_no_ticket_certain",
+    "a_change_past_the_page_of_many_labels_cuts_the_ticket",
+    "a_change_that_ended_while_it_was_asked_for_cuts_the_ticket",
+    "a_change_from_a_fork_of_many_links_cuts_no_ticket",
+    "a_page_and_a_list_that_disagree_cut_the_ticket",
+    "one_list_serves_every_ticket_of_the_call",
+    "the_open_changes_take_nothing_from_the_other_questions",
+    "a_call_asks_five_questions_past_the_list_of_open_changes",
+    "the_questions_past_the_list_go_where_they_make_most_tickets_whole",
+    "a_read_keeps_its_bound_of_requests_with_every_ticket_cut",
+    "the_open_changes_are_read_as_far_as_the_queue_leaves_pages",
+    "nothing_more_is_asked_where_every_closer_was_given",
+    "a_ticket_of_every_state_counts_what_ended_beside_the_open_ones",
+    "twenty_from_forks_leave_the_closed_list_whole",
+    "a_merged_change_past_the_page_is_never_passed_over",
+    "the_changes_of_another_project_are_none_of_the_ticket",
+    "a_failure_behind_the_question_is_the_word_of_each_short_ticket",
+    "ten_tickets_too_large_together_leave_one_page_for_the_open_changes",
+    "the_links_past_the_list_take_the_room_the_tickets_leave",
+    "a_change_of_no_told_origin_is_none_from_a_fork",
+    "a_page_with_more_behind_it_and_no_mark_is_not_the_end",
+    "the_pages_of_the_closed_list_count_with_those_of_the_open_changes",
+    "the_changes_that_ended_take_no_place_from_the_open_ones",
+    "the_log_line_stays_the_same_while_the_tickets_do",
+    "the_changes_past_the_page_take_the_room_the_answer_has_left",
+    "a_page_past_its_end_with_a_change_twice_does_not_add_up",
+    "a_delta_of_the_longest_texts_is_read_by_smaller_pages",
+    "a_delta_of_a_hundred_long_texts_is_read_by_smaller_pages",
+    "a_delta_gives_no_more_than_one_answer_carries",
+    "one_longest_text_all_in_escapes_is_read_alone",
+    "every_call_moves_where_only_a_page_of_one_is_finished_in_time",
+    "issues_of_one_second_are_read_by_pages_of_one",
+    "the_comments_beside_a_long_list_are_all_read",
+    "a_comment_on_an_item_still_to_come_does_not_start_the_list_again",
+    "comments_on_many_items_read_before_are_read_by_several_calls",
+    "an_item_that_never_comes_holds_the_list_in_plain_words_on_a_made_answer",
+    "an_ordinary_delta_asks_its_standing_document_alone",
+    "a_host_without_the_smaller_page_is_told_the_page_is_too_large",
+    "a_page_past_the_resource_limits_is_asked_smaller_in_both_forms",
+    "what_stands_before_an_item_past_the_resource_limits_is_given",
+    "a_later_page_that_fails_leaves_what_came_before_it",
+    "a_walk_over_taken_changes_moves_with_every_call",
+    "a_comment_on_a_new_change_keeps_the_place_of_the_list",
+    "comments_of_one_second_are_never_passed_over",
+    "comments_that_never_come_are_no_empty_answer",
+    "the_comments_go_from_a_hundred_to_the_smallest_page",
+    "a_read_asks_no_page_past_the_room_of_an_answer",
+    "the_second_pass_begins_at_the_size_of_the_first",
+    "a_learnt_size_is_kept_on_its_connection_and_grows_again",
+    "the_three_deltas_of_one_poll_end_in_time",
+    "a_poll_that_meets_what_never_comes_ends_in_time",
+    "an_ordinary_project_is_caught_up_with_nothing_lost_or_given_twice",
+    "a_second_pass_that_fails_leaves_the_place_of_the_first",
+    "a_comment_of_the_other_kind_is_not_asked_about",
+    "a_page_link_that_is_not_the_comments_own_is_no_word_on_its_kind",
+    "a_poll_whose_last_list_meets_what_is_not_finished_ends_in_time",
+    "a_refusal_anywhere_on_the_connection_makes_the_calls_short",
+    "three_full_calls_share_one_poll",
+    "a_read_of_taken_issues_alone_is_a_failure_and_no_empty_answer",
+    "a_comment_on_a_change_before_the_place_starts_the_list_again",
+    "a_comment_on_a_change_still_to_come_is_no_second_pass",
+    "a_cut_between_changes_of_one_second_loses_none",
+    "projects_in_motion_lose_nothing_and_give_nothing_twice",
+    "what_is_touched_while_its_list_is_read_comes_once_in_its_last_state",
+    // Every read of a comment, over one comment:
+    // `src/adapter_export/tests/writers.rs`.
+    "every_read_of_a_comment_names_its_writer_and_editor_by_their_numbers",
+    "a_comment_by_an_account_whose_number_does_not_read_is_no_answer",
+    "no_read_with_a_comment_is_left_out_of_the_law_of_the_writers",
+    "a_review_its_note_and_an_event_name_their_own_writers",
+    // The changes delta over changes not whole, and over a second still
+    // going on: `src/adapter_export/tests/deltas.rs`.
+    "a_change_of_many_links_comes_whole_in_its_place",
+    "a_change_of_many_links_comes_whole_before_any_count_of_comments",
+    "a_change_of_many_links_comes_whole_behind_a_long_list_of_taken_ones",
+    "several_changes_of_many_links_come_one_after_another",
+    "a_change_too_large_to_be_read_whole_is_passed_and_named",
+    "a_change_of_the_repository_waits_where_its_links_have_no_answer",
+    "a_change_from_a_fork_holds_no_list_where_its_links_have_no_answer",
+    "a_large_project_is_read_from_no_cursor_and_every_call_keeps_its_place",
+    "a_poll_with_a_change_of_many_links_ends_in_time",
+    "a_change_of_many_links_waits_where_the_call_has_no_time_for_them",
+    "the_links_of_the_first_change_come_before_the_pages_behind_it",
+    "what_is_touched_in_the_second_of_a_read_comes_with_the_next_ones",
+    "a_list_of_one_second_is_read_to_its_end",
+    "a_long_list_of_one_second_without_a_date_is_read_to_its_end",
+    "an_answer_without_its_time_is_a_doubt_and_no_loss",
+    "a_call_without_changes_asks_two_questions",
+    "a_change_held_back_is_said_to_wait_until_its_seconds_are_over",
+    "a_change_held_back_is_said_to_wait_beside_a_comment_that_stands",
+    "a_bad_answer_beside_a_change_held_back_loses_nothing",
+    "comments_without_an_answer_behind_a_change_left_out_still_come",
+    "a_change_whose_links_are_not_all_given_holds_no_list",
+    "a_change_is_left_out_by_no_single_answer_that_is_short",
+    "a_change_from_a_fork_without_an_answer_comes_with_a_later_read",
+    "a_change_from_a_fork_is_asked_for_three_times_and_no_more",
+    "a_change_that_is_gone_is_not_asked_for_again",
+    "a_place_keeps_twenty_changes_and_names_every_other",
+    "a_cursor_with_no_room_keeps_no_change_and_every_taken_item",
+    "a_change_that_never_answers_keeps_no_other_from_its_turn",
+    "a_question_by_number_without_an_answer_is_a_try",
+    "a_change_asked_for_again_takes_only_the_room_that_is_left",
+    "three_changes_without_an_answer_say_more_for_six_calls",
+    "an_answer_that_is_of_no_change_ends_the_questions_and_is_no_try",
+    "a_change_is_asked_for_again_behind_a_comment_that_stands",
+    "a_change_the_bound_stops_before_is_not_kept_as_well",
+    "a_change_touched_while_it_is_to_be_asked_for_comes_once",
+    "a_change_the_answer_has_no_room_for_is_not_asked_for",
+    "a_change_on_a_later_page_is_no_first_one",
+    "a_change_touched_in_every_second_holds_back_no_other",
+    "a_date_that_is_behind_makes_a_change_late_and_no_more",
+    // Issues touched while their list is read: a site in motion, which no
+    // recording is of.
+    "a_call_of_issues_that_wait_asks_no_more_than_one_that_gives",
+    "a_call_of_changes_that_wait_asks_no_more_than_one_that_gives",
+    "a_comment_on_an_issue_that_waits_comes_once",
+    "a_comment_that_stands_beside_an_issue_that_waits_asks_nothing_twice",
+    "a_hundred_runs_behind_a_touch_each_ask_the_same",
+    "a_page_without_its_time_is_in_doubt_for_as_long_as_a_call_lasts",
+    "a_change_from_a_fork_first_met_by_an_answer_of_no_change_holds_no_other",
+    "what_is_held_back_comes_once_when_the_minute_is_over",
+    "an_issue_touched_again_and_again_holds_back_no_other",
+    "a_list_at_rest_without_its_time_is_read_to_its_end",
+    "a_late_page_gives_nothing_past_the_first_one",
+    "the_time_of_the_first_page_counts_for_those_behind_it_without_one",
+    "a_date_that_stands_still_holds_back_until_something_newer_is_listed",
+    "a_date_that_a_later_page_shows_to_be_wrong_holds_nothing_back",
+    "a_call_with_nothing_but_what_waits_fails_where_the_comments_have_no_answer",
+    "changes_from_forks_and_one_that_waits_together_hold_back_no_other",
+    "a_call_of_taken_changes_that_did_not_end_says_more_waits",
+    "a_call_of_taken_changes_keeps_its_place_before_the_held_seconds",
+    "a_page_without_its_time_before_a_dated_one_keeps_the_earlier_place",
+    "a_read_that_finds_nothing_leaves_the_place_before_the_last_second",
+    "a_fourth_change_from_a_fork_without_an_answer_is_kept_and_holds_no_other",
+    "a_fourth_change_from_a_fork_met_by_an_answer_of_no_change_is_kept_beside_the_list",
+    // The changes of the repository before those from forks.
+    "changes_of_the_repository_come_in_the_call_that_lists_them",
+    "the_links_of_the_repository_are_asked_for_first",
+    "changes_from_forks_take_turns",
+    "every_change_that_waited_and_is_left_out_is_named",
+    "a_page_of_changes_from_forks_is_given_or_named",
+    "a_long_history_gives_every_change_from_a_fork",
+    "a_change_touched_in_a_long_read_comes_in_its_newest_state_last",
+    "an_answer_of_no_change_is_said_by_the_next_read_of_the_list",
+    "a_change_from_a_fork_without_a_place_comes_when_it_is_touched_again",
+    "a_change_from_a_fork_waits_a_hundred_calls_for_a_question",
+    "the_changes_that_need_the_most_questions_are_left_out_first",
+    "a_change_from_a_fork_waits_through_any_number_of_full_answers",
+    "a_change_of_the_repository_is_put_off_by_one_call_at_most",
+    "a_change_that_waited_takes_no_room_of_new_comments",
+    "a_change_from_a_fork_before_them_keeps_no_other_where_pages_take_long",
+    "a_cursor_near_its_end_leaves_the_repository_its_pace",
+    "a_place_of_an_earlier_version_is_read",
+    "a_project_touched_in_every_second_is_read_on_call_by_call",
+    "an_issue_touched_beside_a_question_comes_in_its_last_state",
+    "an_issue_waits_with_the_place_before_it_until_its_seconds_are_over",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
@@ -1015,7 +1249,7 @@ pub(crate) fn answering<R>(
 /// persisted request names its operation; a rest request is the route of
 /// its method and path template.
 fn let_through(method: &str, request: &Outbound) -> bool {
-    let table = real_table::table();
+    let table = &*TABLE;
     let body: serde_json::Value = request
         .body
         .as_deref()
@@ -1037,15 +1271,38 @@ fn let_through(method: &str, request: &Outbound) -> bool {
         query: &request.query,
         variables: &variables,
     };
-    real_table::entry_operations_of(&table, method)
+    real_table::entry_operations_of(table, method)
         .iter()
         .filter(|operation| {
-            let route = real_table::route_of(&table, operation);
+            let route = real_table::route_of(table, operation);
             route["method"] == request.method.as_str()
                 && route["path"] == request.path.as_str()
                 && (route["kind"] != "graphql" || body["operation"] == operation.as_str())
         })
-        .any(|operation| real_table::judge(&table, method, operation, &send).is_ok())
+        .any(|operation| real_table::judge(table, method, operation, &send).is_ok())
+}
+
+/// Every document the last release does not hold is one of [`ADDED`]: a
+/// host that lacks its route answers it `Refused(Unsupported)`, by the
+/// document's own name.
+#[test]
+fn a_document_added_since_the_release_is_named_as_one() {
+    let released: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/operations/released.json")).expect("JSON");
+    for operation in crate::corpus::persisted().expect("the list") {
+        let operation = operation.name.as_str();
+        let old = released["operations"].get(operation).is_some();
+        assert!(
+            old || ADDED.contains(&operation),
+            "{operation} is not named"
+        );
+        let refused = not_carried(operation, Error::Refused(Rule::Route));
+        assert_eq!(
+            refused == Outcome::Refused(Refusal::Unsupported),
+            !old,
+            "{operation}: {refused:?}"
+        );
+    }
 }
 
 /// A filter that narrows nothing.
@@ -1340,8 +1597,9 @@ pub(crate) fn answered(
 // reserved new ticket link, no file named in a text, and no row in
 // the meter.
 
-/// The words the host names of the project this copy serves.
-fn name_the_instance() {
+/// The words the host names of the project this copy serves, for every
+/// unit law that needs the project named.
+pub(super) fn name_the_project() {
     <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
         owner: "acme".to_string(),
         name: "widget".to_string(),
@@ -1489,7 +1747,7 @@ fn replay_history() -> Keys {
 }
 
 /// Ticket `no` at depth cut: the issue's rest read (`issues.get`), then
-/// what stands beside it (`IssueFirst`, the number, no cursor), each
+/// what stands beside it (`IssueFirstCounted`, the number, no cursor), each
 /// its recorded exchange.
 fn replay_one_ticket(no: u32) -> (wit_site::Ticket, Keys) {
     let (got, keys) = replayed(
@@ -1598,6 +1856,7 @@ fn replay_every_law() -> Keys {
     keys.extend(replay_board_siblings());
     keys.extend(replay_board_more_pages());
     keys.extend(replay_ticket());
+    keys.extend(handle::replay_edited_blueprint());
     keys
 }
 

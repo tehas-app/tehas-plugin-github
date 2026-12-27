@@ -23,6 +23,8 @@
 //! whose bytes will not fit the tree's one body. The recordings are those of
 //! `tests/recorded/writes_propose`, each named in its PROVENANCE.
 
+mod instance_routes;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
@@ -483,41 +485,9 @@ fn is_maybe_timeout(outcome: &wit_out::Outcome) -> bool {
     )
 }
 
-fn is_not_sent_timeout(outcome: &wit_out::Outcome) -> bool {
-    matches!(
-        outcome,
-        wit_out::Outcome::Unavailable(wit_out::OutcomeUnavailable {
-            why: wit_out::Passing::Timeout,
-            sent: wit_out::Sent::No,
-        })
-    )
-}
-
 /// The JSON body a request sent.
 fn body(request: &Outbound) -> Value {
     serde_json::from_slice(request.body.as_deref().unwrap_or_default()).expect("a JSON body")
-}
-
-/// Every request the fake was asked is one of the realm's operations, a
-/// route of the mapping on the instance's repository with the factory's
-/// credential, on the api origin, with no word of the host's in it
-/// (law g).
-fn only_the_instances_routes(m: &Mapping, fake: &Fake) {
-    for (op, request) in &fake.asked {
-        assert!(OPERATIONS.contains(&op.as_str()), "asked {op}");
-        let route = m.route(op).expect("a route");
-        assert_eq!(route.credential, "factory", "{op}");
-        assert_eq!(request.origin, "api", "{op}");
-        assert!(
-            request.path == "/repos/{owner}/{repo}"
-                || request.path.starts_with("/repos/{owner}/{repo}/"),
-            "{op}: {}",
-            request.path
-        );
-        for (name, _) in &request.args {
-            assert!(name != "owner" && name != "repo", "{op}: {name}");
-        }
-    }
 }
 
 /// The fake of the clean reads: the repository, no open change, and the
@@ -605,7 +575,7 @@ fn the_proposal_uploads_builds_makes_places_and_opens() {
         body(fake.of("pulls.create")[0]),
         json!({"title": TITLE, "head": BRANCH, "base": "main", "body": "B", "draft": true})
     );
-    only_the_instances_routes(&m, &fake);
+    instance_routes::only_the_instances_routes(&m, &fake.asked, &OPERATIONS);
 }
 
 /// A press of a proposal already made: one open change of the branch
@@ -840,6 +810,113 @@ fn a_bad_input_is_refused_before_any_request() {
     }
 }
 
+/// The proposal on the branch `branch`, asked against `base`.
+fn on_branch(branch: &str, base: &str) -> wit_site::Proposal {
+    let mut p = proposal();
+    p.branch = branch.to_string();
+    p.change.head = branch.to_string();
+    p.change.base = base.to_string();
+    p
+}
+
+/// A change's branch is never the default branch, which the repository's
+/// answer names: not by its name nor by another spelling of it, where the
+/// branch stands or not, and whatever the takeover. The repository's read
+/// is the one request, so nothing is made.
+#[test]
+fn a_changes_branch_is_never_the_default_branch() {
+    let m = mapping();
+    for branch in [
+        "main",
+        "Main",
+        "MAIN",
+        "heads/main",
+        "refs/heads/main",
+        "Refs/Heads/Main",
+        "refs/heads/refs/heads/main",
+    ] {
+        for (moves, stands) in [(false, false), (false, true), (true, true)] {
+            let mut p = on_branch(branch, "release");
+            if moves {
+                same_shape(&mut p);
+            }
+            let mut fake = if stands { standing(&m) } else { builds(&m) };
+            let mut files = FakeFiles::one();
+            let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+            assert_eq!(fake.operations(), ["repos.get"], "{branch}");
+            assert!(done.is_empty(), "{branch}: named parts done");
+            assert_eq!(part, wit_site::ProposalPart::Branch, "{branch}");
+            assert!(is_refused_invalid(&outcome), "{branch}: {outcome:?}");
+            assert!(files.asked.is_empty(), "{branch}: a file was read");
+        }
+    }
+}
+
+/// Where the repository's answer does not name its default branch, nothing
+/// is made on any branch.
+#[test]
+fn without_the_name_of_the_default_branch_nothing_is_made() {
+    let m = mapping();
+    let faults: [fn(&mut Value); 4] = [
+        |v| drop(v.as_object_mut().expect("fields").remove("default_branch")),
+        |v| v["default_branch"] = Value::Null,
+        |v| v["default_branch"] = "".into(),
+        |v| v["default_branch"] = 7.into(),
+    ];
+    for fault in faults {
+        let repository = edited("repos-get-widget.json", fault);
+        let mut fake = builds(&m).instead("repos.get", bytes(200, repository));
+        let mut files = FakeFiles::one();
+        let (done, _, outcome) = stopped(press(&m, &mut fake, &mut files, &proposal()));
+        assert_eq!(fake.operations(), ["repos.get"]);
+        assert!(done.is_empty(), "named parts done");
+        assert!(is_unread_malformed(&outcome), "{outcome:?}");
+    }
+}
+
+/// A branch that only looks like the default one is a change's branch, and
+/// so is one of the name another repository has for its default branch: the
+/// one this repository was forked from.
+#[test]
+fn a_branch_that_is_not_the_default_one_is_proposed() {
+    let m = mapping();
+    let names = [
+        ("main", "main-2"),
+        ("main", "tehas/main"),
+        ("main", "main/heads"),
+        ("main", "origin/main"),
+        ("heads/main", "main"),
+        ("trunk", "main"),
+    ];
+    for (default, branch) in names {
+        let repository = edited("repos-get-widget.json", |v| {
+            v["default_branch"] = default.into();
+            v["fork"] = true.into();
+            for of in ["parent", "source"] {
+                v[of] = json!({"full_name": "octo/widget", "default_branch": "main"});
+            }
+        });
+        let made = |name: &str| {
+            let on_it = |v: &mut Value| v["ref"] = format!("refs/heads/{branch}").into();
+            bytes(201, edited(name, on_it))
+        };
+        let opened = edited("pull-41-created.json", |v| {
+            v["head"]["ref"] = branch.into();
+            v["head"]["label"] = format!("acme:{branch}").into();
+            v["base"]["ref"] = "release".into();
+        });
+        let mut fake = builds(&m)
+            .instead("repos.get", bytes(200, repository))
+            .instead("git.ref", made("ref-at-commit.json"))
+            .instead("pulls.create", bytes(201, opened));
+        let p = on_branch(branch, "release");
+        let stood = press(&m, &mut fake, &mut FakeFiles::one(), &p).expect(branch);
+        assert_eq!(stood.proposed.head, COMMIT_SHA, "{branch}");
+        let sent = body(fake.of("git.ref")[0]);
+        assert_eq!(sent["ref"], format!("refs/heads/{branch}"));
+    }
+}
+
 /// `never` and `own-without-change` never move a standing branch, nor
 /// may they answer that they could tell it was theirs: the component
 /// knows no word of its own account. The tree and the commit were made;
@@ -1028,9 +1105,76 @@ fn a_write_that_may_have_landed_stops_the_call_and_is_never_sent_again() {
     );
 }
 
+/// What the site refused is refused, and what lost its answer may be made:
+/// the two are never told as each other, at any write of the proposal. In
+/// both the answer names the parts made before, so a person sees what
+/// stands, and nothing is asked past the write but its one read.
+#[test]
+fn a_refused_write_and_a_lost_one_are_told_apart_and_both_name_what_stands() {
+    use wit_out::ProposalPart::{Branch, Change, Commit};
+    let m = mapping();
+    let mut moving = proposal();
+    same_shape(&mut moving);
+    for (write, moves, made, at) in [
+        ("git.tree", false, vec![], Commit),
+        ("git.commit", false, vec![], Commit),
+        ("git.ref", false, vec![Commit], Branch),
+        ("git.ref.update", true, vec![Commit], Branch),
+        ("pulls.create", false, vec![Commit, Branch], Change),
+        ("pulls.create", true, vec![Commit, Branch], Change),
+    ] {
+        for (reply, refused) in [
+            (raw(403, "{}"), true),
+            (raw(404, "{}"), true),
+            (raw(422, "{}"), true),
+            (raw(502, "{}"), false),
+            (timeout(), false),
+        ] {
+            let site = if moves { standing(&m) } else { builds(&m) };
+            let mut fake = site.instead(write, reply.clone());
+            if moves {
+                fake = fake.instead(
+                    "git.ref.update",
+                    match write {
+                        "git.ref.update" => reply.clone(),
+                        _ => answer(200, "ref-at-commit.json"),
+                    },
+                );
+            }
+            let p = if moves { moving.clone() } else { proposal() };
+            let mut files = FakeFiles::one();
+            let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+            let case = format!("{write} {reply:?}: {outcome:?}");
+            assert_eq!(done, made, "{case}");
+            assert_eq!(part, at, "{case}");
+            let maybe = matches!(
+                outcome,
+                wit_out::Outcome::Unavailable(wit_out::OutcomeUnavailable {
+                    sent: wit_out::Sent::Maybe,
+                    ..
+                })
+            );
+            let passing = matches!(outcome, wit_out::Outcome::Unavailable(_));
+            assert_eq!((maybe, passing), (!refused, !refused), "{case}");
+            let asked = fake.operations();
+            let sent = asked
+                .iter()
+                .rposition(|op| *op == write)
+                .expect("the write");
+            let past = &asked[sent + 1..];
+            assert!(past.len() <= 1, "{case}: {past:?}");
+            assert!(
+                past.iter()
+                    .all(|op| ["git.ref.get", "pulls.by_head"].contains(op)),
+                "{case}: {past:?}"
+            );
+        }
+    }
+}
+
 /// A move that may have landed is settled by exactly one read of the
 /// ref: found at the new commit it is done and the change opens; found
-/// unmoved it stays `Maybe`; a ref gone says nothing was sent.
+/// unmoved, or not found at all, it stays `Maybe`.
 #[test]
 fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
     let m = mapping();
@@ -1074,7 +1218,7 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
         "the settle read is the last ask"
     );
     assert_eq!(fake.of("git.ref.get").len(), 2, "exactly one settle read");
-    // A ref that is gone says nothing was sent.
+    // Nor does a ref that is gone say that nothing was sent.
     let mut fake = standing(&m)
         .on("git.ref.get", raw(404, NO_SUCH))
         .instead("git.ref.update", timeout());
@@ -1082,11 +1226,11 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
     let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
     assert_eq!(part, wit_site::ProposalPart::Branch);
-    assert!(is_not_sent_timeout(&outcome), "{outcome:?}");
+    assert!(is_maybe_timeout(&outcome), "{outcome:?}");
     assert_eq!(
         fake.of("pulls.create").len(),
         0,
-        "no change follows a move that did not land"
+        "no change follows a move that may not have landed"
     );
 }
 

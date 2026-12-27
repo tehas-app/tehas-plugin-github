@@ -6,7 +6,9 @@
     "writes": 0,
     "operations": [
       "IssueEvents",
-      "IssueEventsLast"
+      "IssueEventsLast",
+      "IssueEventsMoved",
+      "IssueEventsLastMoved"
     ]
   },
   "served": [
@@ -37,6 +39,22 @@
         "walk giving the number on every page and the mark the page",
         "before answered, and no other word of its own."
       ]
+    },
+    {
+      "port": "tickets",
+      "method": "history-moved",
+      "operation": "IssueEventsMoved",
+      "order": 86,
+      "comment": [
+        "The two of a history asked for the unknown kind too: beside the",
+        "other item types they select a ticket's move into this project."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "history-last-moved",
+      "operation": "IssueEventsLastMoved",
+      "order": 87
     }
   ]
 }

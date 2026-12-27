@@ -1,0 +1,23 @@
+{
+  "name": "code-host.diff",
+  "order": 710,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "code_host.diff"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "diff",
+      "operation": "code_host.diff",
+      "order": 780,
+      "comment": [
+        "The diff of a change, a sink on the path of the pull request's",
+        "own read: the row's `accept` is what asks for the diff."
+      ]
+    }
+  ]
+}

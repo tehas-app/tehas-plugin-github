@@ -1,0 +1,1 @@
+{"data":{"repository":{"s0":null}},"errors":[{"type":"NOT_FOUND","path":["repository","s0"],"locations":[{"line":1,"column":391}],"message":"Could not resolve to an Issue with the number of 9999."}]}

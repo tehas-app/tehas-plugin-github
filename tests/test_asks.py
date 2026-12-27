@@ -62,6 +62,7 @@ RESOURCES = {
     "GuestCodeHost": "code-host",
     "GuestBlueprints": "blueprints",
     "GuestBoard": "board",
+    "GuestRuns": "runs",
     "GuestTicketWrites": "ticket-writes",
     "GuestBlueprintWrites": "blueprint-writes",
     "GuestCodeHostWrites": "code-host-writes",
@@ -78,7 +79,7 @@ HOLDERS = ("routes.rs", "corpus.rs")
 
 # The tables that say which rows stand or which bytes a write keeps. An
 # asker looks a name up in them; none of them is asked.
-TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "KEPT")
+TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "ADDED", "KEPT")
 
 # The functions that look a name up in a table: the only ones that may
 # name one, so that no name is taken out of a table and asked unseen.
@@ -86,6 +87,7 @@ LOOKUPS = {
     "SERVED_READS": {"adapter_export.rs:readable", "adapter_export.rs:serving", "adapter_export.rs:ask_told"},
     "NOTES_DOCUMENTS": {"adapter_export/board.rs:ask"},
     "CHANGES_SERVED": {"adapter_export/board.rs:ask"},
+    "ADDED": {"adapter_export.rs:not_carried"},
     "KEPT": {"writes_rest.rs:same_item"},
 }
 
@@ -108,8 +110,11 @@ NOT_ASKED: dict[tuple[str, str, str], str] = {
         )
     },
     ("blueprints.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldest"): _OWN_HALF,
+    ("blueprints.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldestPage"): _OWN_HALF,
     ("tickets.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldest"): _OWN_HALF,
-    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssues"): _OWN_HALF,
+    ("tickets.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldestPage"): _OWN_HALF,
+    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssuesCounted"): _OWN_HALF,
+    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssuesPageCounted"): _OWN_HALF,
     ("blueprints.delta", "reads_delta.rs:probe", "pulls.get"): _OWN_HALF,
     ("code-host.delta", "reads_delta.rs:probe", "issues.get"): _OWN_HALF,
     **{
@@ -119,6 +124,19 @@ NOT_ASKED: dict[tuple[str, str, str], str] = {
     **{
         (f"code-host-writes.{name}", "writes_marks.rs:settle_mark", "issues.get"): _ONE_ITEM
         for name in ("mark_change", "unmark_change")
+    },
+    (
+        "board.open_work",
+        "ticket_closers.rs:ticket_closers",
+        "TicketClosers",
+    ): "the queue is asked for open changes alone, and the list of them settles each ticket",
+    **{
+        (
+            f"tickets.{name}",
+            "ticket_closers.rs:change_alone",
+            "PullByNumber",
+        ): "the merged changes of a ticket are read from its own pages, none by its number"
+        for name in ("closed_since", "several_with_closers")
     },
     (
         "ticket-writes.ensure_mark",
@@ -656,7 +674,7 @@ class Planted(unittest.TestCase):
             self.found("adapter_export/board.rs", "fn twin_page(", line),
             [
                 f"board.{name}: PullEventsLast, named in adapter_export/board.rs:twin_page"
-                for name in ("open_work", "work_item")
+                for name in ("open_work", "work_item", "work_items")
             ],
         )
 
@@ -664,7 +682,7 @@ class Planted(unittest.TestCase):
         line = 'let _ = self.read_words("tickets", "blockers", no_words(), read_kinds);\n'
         self.assertEqual(
             self.found("adapter_export/tickets.rs", "    fn kinds(", line),
-            ["tickets.kinds: IssueBlockers, named in adapter_export/tickets.rs:kinds"],
+            ["tickets.kinds: IssueBlockersCounted, named in adapter_export/tickets.rs:kinds"],
         )
 
     def test_an_ask_by_the_row_of_another_port(self) -> None:
@@ -680,7 +698,7 @@ class Planted(unittest.TestCase):
             self.found("adapter_export/board.rs", "fn apart_walk(", line),
             [
                 f"board.{name}: code_host.latest_release, named in adapter_export/board.rs:apart_walk"
-                for name in ("open_work", "work_item")
+                for name in ("open_work", "work_item", "work_items")
             ],
         )
 

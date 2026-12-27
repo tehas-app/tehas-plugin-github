@@ -12,13 +12,17 @@ repository owns the component, its build and its docs, and the factory
 holds no copy of the code any more (tehas-factory#3327). `wit/` carries
 the world as byte copies of the factory's `adapter.wit`,
 `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
-`http` import of tehas-factory#4335; the operations the world added
-since answer `Refused(Unsupported)` until tehas-factory#3325. The
+`http` import of tehas-factory#4335. Of the operations the world added
+since, `diff`, `merge-ways`, `merge-as`, `untold`, `label-names`,
+`parts-since`, `work-items` and the `runs` port are served; `merge-as`
+deletes no branch yet, and `set-draft` answers `Refused(Unsupported)`
+until tehas-app/tehas-plugin-github#372. The
 component is built here from `src/` by the one build command,
 `bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the
-tagged commit and ships the release package, `<name>-<tag>.plugin.tgz`,
-whose index `tehas-package.sha256` holds every file it carries.
+tagged commit in one job, and in another attests and ships the release
+package, `<name>-<tag>.plugin.tgz`, whose index `tehas-package.sha256`
+holds every file it carries.
 The crate has one shape, the component; no feature selects another, and
 the built-in adapter's `gh` and `curl` code is not here.
 
@@ -53,6 +57,11 @@ The departures this repository takes (their reasons are in
 - `tehas plugin check` is a placeholder (tehas-factory#3301).
 - The tests' Python is held by `mypy --strict` in the `types` job, not
   by `py-escape`, which reads `src/` only.
+- The release workflow builds and packs in one job, and attests and
+  publishes in another job of the same run, which runs nothing that the
+  build made, where plugin standard std4 section 3a checks for one job.
+  The provenance names the repository, the tagged commit, the workflow
+  and the package's sha256, and no job.
 - No check library vendored (`profiles = []`); it joins with the caller
   work (tehas-factory#3325).
 - The request builder, `routes::request`, and several properties of
@@ -67,17 +76,22 @@ The departures this repository takes (their reasons are in
   tools. The two
   `proofs` jobs install the pinned Kani, its bundle checked by sha256,
   and fetch the locked crates, and the proofs run offline. Past its
-  checkout, the release workflow makes four calls of its own: it
-  fetches `main` from GitHub to check the tag is on it, asks GitHub
+  checkout, the release workflow makes seven calls of its own: it
+  fetches every branch from GitHub to check the tag is on `main`, or an
+  alpha, a beta or a patch of an older minor on the branch of its version,
+  first and again before it publishes, asks GitHub who may push such a tag
+  and which releases are published, and for the tag's commit right before it
+  attests and once more right before it publishes, hands the package from the job that builds it to the job
+  that releases it through the run's artifact service, asks GitHub
   whether a release of the tag exists, signs the build provenance with
   Sigstore's public instance and stores it with GitHub, and creates the
   release on GitHub with its one asset. The `package` job also
-  installs the pinned wasm-tools by version from its lockfile, before
-  the offline build, to read the component's imports back. On a pull
+  downloads the pinned wasm-tools from its own release on GitHub, the
+  archive checked by sha256, before the offline build, to read the component's imports back. On a pull
   request and on a push the `package` job also hands the package it
   built, with its sum, to the run's artifact service, where it is kept
   seven days under a name that says it is no release; the release's own
-  call uploads nothing. The types job and bin/verify also fetch, over https only and each held to
+  call of that job uploads nothing. The types job and bin/verify also fetch, over https only and each held to
   its pinned sha256 by tools/api_check.py, GitHub's REST description
   (github/rest-api-description at a pinned commit) and GraphQL schema
   (github/docs at a pinned commit). Nothing else reaches the network.
@@ -95,12 +109,58 @@ cargo kani -Z stubbing      # every proof of the #[cfg(kani)] modules (BUILD.md,
 
 The `check` workflow runs the same steps in its `architecture`, `types`
 and `plugin` jobs, and its `package` job runs `bin/build` and the tests
-over the `dist/` it wrote. Its `proofs` job runs `cargo kani` last, on a
-push to main only, and the release workflow runs it again before a
-final and before a release candidate; only an alpha or a beta goes
+over the `dist/` it wrote. Its `proofs` job runs `cargo kani` last, only
+on a push to a branch the workflow names, and the release workflow runs
+it again before a final and before a release candidate; only an alpha or a beta goes
 without it (repository conventions std4 section 7), and a tag that is
 not clearly one of those needs it. Run `bin/verify` before you say a
 change is done.
+
+## The tag of a release
+
+An admin of the repository pushes the tag: `vX.Y.Z`, or with `-alpha.N`,
+`-beta.N` or `-rc.N` behind it; a tag of another shape is refused. An rc and a
+final stand on `main`. An alpha or a beta may stand on its minor's branch,
+`vX.Y`, and `v22_riphub` for 2.0, and so may the rc and the final of a patch,
+once `main` holds a tag of a later minor, an alpha too, and the patch holds the
+last published final of its own minor. No tag stands on a commit that holds a
+tag of a later minor. Keep the branch until the release is out: without it the
+tag is refused. A final is the latest release unless a higher one is published.
+Each job of a release checks that it works on the tagged commit.
+
+**Before you approve a release run**, look yourself; green jobs do not show this:
+the run is of the workflow `release`; its commit is the one meant to be tagged;
+in your own clone, after a fetch, that commit is on `origin/main`, or on
+`origin/vX.Y` (`origin/v22_riphub` for 2.0) for an alpha, a beta or a patch of
+an older minor; `.github/workflows/release.yml` of that commit is the one you know; you read
+`git log <last final>..<commit>`, and every commit in it came by a pull request
+you know; the attempt is 1, or you know why not.
+
+Before you approve a patch from `vX.Y`: the branch and the `v*` tags are
+protected, and you read `git log <last final>..<commit>`; every commit in it
+came by a pull request you know.
+
+## A release that stopped
+
+Run the failed job again, not the tag: a tag is never moved. `release` takes
+the package that `build` gave in the same run, which is kept for seven days;
+after that run every job again, and the same commit gives the same bytes.
+
+Look at the tag's page first:
+
+- The release stands with its one file: it is done, though the job is red.
+  Nothing is run again.
+- A draft was left: a person deletes it, then the job is run again. The
+  workflow counts a draft as a release and stops.
+- Nothing stands there, though the package is attested: that names its commit
+  and does no harm. If the tag names another commit now, make no release of it:
+  the next version is the way on.
+- Nothing stands there: run the job again. That is so too when `gh` lost the
+  answer to its last call and took the release it had made away; the job
+  brings the same bytes again.
+
+A release that is published is never replaced; what is wrong in it is cured
+in the next version.
 
 ## Rules for every change
 

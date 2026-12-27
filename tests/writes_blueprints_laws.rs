@@ -410,44 +410,22 @@ fn a_comment_with_markers_marked_text_or_on_a_pull_request_posts_nothing() {
     }
 }
 
-/// The common rules' send once: a comment that may have landed is
-/// settled by exactly one read of its issue and never sent again. The
-/// issue still as the read before found it (its update time and its
-/// count of comments) is `sent: No`; anything else stays `sent: Maybe`,
-/// as in-tree :1023 leaves every such comment, since no read gives the
-/// comment's id.
+/// The common rules' send once: a comment that may have landed is never
+/// sent again and stays `sent: Maybe`. No read follows it: none gives the
+/// comment's id, and an issue that does not show it yet says nothing.
 #[test]
-fn a_comment_that_may_have_landed_settles_with_one_read_and_is_never_resent() {
+fn a_comment_that_may_have_landed_stays_maybe_and_is_never_resent() {
     let m = mapping();
     let before = sample("issue-7.json");
-    let moved = with(
-        "issue-7.json",
-        &[
-            ("comments", 3.into()),
-            ("updated_at", "2026-11-23T10:05:00Z".into()),
-        ],
-    );
-    for (reply, again, want) in [
-        (
-            timeout(),
-            ok(200, &before),
-            Outcome::Unavailable {
-                why: Passing::Timeout,
-                sent: Sent::No,
-            },
-        ),
-        (ok(500, ""), ok(200, &moved), maybe(Passing::Server)),
-        (timeout(), ok(500, ""), maybe(Passing::Timeout)),
+    for (reply, why) in [
+        (timeout(), Passing::Timeout),
+        (ok(500, ""), Passing::Server),
     ] {
-        let mut fake = host(vec![ok(200, &before), reply, again]);
+        let mut fake = host(vec![ok(200, &before), reply, ok(200, &before)]);
         let mut w = comment_writer(&mut fake, &m, "b");
         let got = wb::comment(&mut w, &"7".to_string(), "b", &[]).map(|_| ());
-        assert_eq!(got, Err(want.clone()), "{want:?}");
-        assert_eq!(
-            methods(&fake),
-            ["GET", "POST", "GET"],
-            "{want:?}: one post, one read"
-        );
+        assert_eq!(got, Err(maybe(why)));
+        assert_eq!(methods(&fake), ["GET", "POST"], "{why:?}: one post");
     }
 }
 
@@ -1189,8 +1167,8 @@ fn markers_after_text(seeded: &str) -> String {
 
 /// The blueprint 7 the site answers with `body`, read through the
 /// plugin's own read: the site's answer and the blueprint. The issue was
-/// edited after it was opened, so the read asks its body's edit too,
-/// answered by the seeded recording of that read.
+/// edited after it was opened, so the read asks its text with the last edit
+/// too, answered by the same text beside the seeded recording of the edit.
 fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
     let mut v: Value = serde_json::from_str(&seeded_7()).expect("json");
     v["body"] = body.into();
@@ -1198,7 +1176,12 @@ fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
     let edit_7 = {
         let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/recorded/rec-widget/g-BodyEdit-7.json");
-        std::fs::read(at).expect("the recording")
+        let edit = std::fs::read(at).expect("the recording");
+        let mut edit: Value = serde_json::from_slice(&edit).expect("json");
+        for part in ["number", "title", "body"] {
+            edit["data"]["repository"]["issue"][part] = v[part].clone();
+        }
+        edit.to_string().into_bytes()
     };
     let mut asked = Vec::new();
     let mut read_host = |op: &str, _: routes::Call| -> Result<reads_issue::Answered, Outcome> {
@@ -1206,7 +1189,7 @@ fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
         Ok(reads_issue::Answered {
             headers: Vec::new(),
             body: match op {
-                reads_issue::BODY_EDIT => edit_7.clone(),
+                reads_issue::ISSUE_TEXT => edit_7.clone(),
                 _ => site.as_bytes().to_vec(),
             },
         })
@@ -1456,7 +1439,7 @@ fn a_comment_holding_a_live_marker_is_still_refused() {
 
 /// in-tree :98-113 and :973: an edit that may have landed is settled by
 /// one read and never sent again: at the revision of what was sent it is
-/// done, still at `since` it was not sent, else `sent: Maybe`.
+/// done, else `sent: Maybe`, still at `since` too.
 #[test]
 fn an_edit_that_may_have_landed_settles_with_one_read() {
     let m = mapping();
@@ -1469,10 +1452,7 @@ fn an_edit_that_may_have_landed_settles_with_one_read() {
         ),
         (
             ok(200, &sample("issue-7.json")),
-            Err(Outcome::Unavailable {
-                why: Passing::Timeout,
-                sent: Sent::No,
-            }),
+            Err(maybe(Passing::Timeout)),
         ),
         (ok(200, &other), Err(maybe(Passing::Timeout))),
         (ok(503, ""), Err(maybe(Passing::Timeout))),
@@ -1583,10 +1563,7 @@ fn a_lone_cr_blueprint_edit_is_sent_and_settled_by_its_bytes() {
     );
     assert_eq!(
         got,
-        Err(Outcome::Unavailable {
-            why: Passing::Timeout,
-            sent: Sent::No,
-        }),
+        Err(maybe(Passing::Timeout)),
         "an issue still without the lone return was taken for the edit landed"
     );
     assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
@@ -2284,7 +2261,7 @@ fn a_comment_edit_keeping_its_marker_sends_only_through_a_rendered_piece() {
 
 /// in-tree :213, :216-230 and :1623: a comment edit that may have landed
 /// is settled by one read, never sent again: the body sent read back is
-/// done, the comment still at `since` was not sent, else `sent: Maybe`;
+/// done, else `sent: Maybe`, the comment still at `since` too;
 /// a comment deleted between the read and the PATCH is `Conflict(Gone)`.
 #[test]
 fn a_comment_edit_that_may_have_landed_settles_with_one_read() {
@@ -2310,13 +2287,7 @@ fn a_comment_edit_that_may_have_landed_settles_with_one_read() {
             ok(200, &landed),
             Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002".to_string()),
         ),
-        (
-            ok(200, &plain_question()),
-            Err(Outcome::Unavailable {
-                why: Passing::Server,
-                sent: Sent::No,
-            }),
-        ),
+        (ok(200, &plain_question()), Err(maybe(Passing::Server))),
         (ok(200, &other), Err(maybe(Passing::Server))),
     ] {
         let mut fake = host(vec![ok(200, &plain_question()), ok(502, ""), again]);

@@ -5,14 +5,15 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "DeltaIssues"
+      "DeltaIssuesCounted",
+      "DeltaIssuesPageCounted"
     ]
   },
   "served": [
     {
       "port": "tickets",
       "method": "delta",
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "order": 12,
       "comment": [
         "The three deltas answer through the cursor and readers of",
@@ -23,6 +24,16 @@
         "the component's own, the `after` of the changes connection",
         "naming the document's `$cursor`; the comments list and the",
         "probes of the standing reads ask their routes as they stand."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "delta-page",
+      "operation": "DeltaIssuesPageCounted",
+      "order": 475,
+      "comment": [
+        "The page of a delta's list that takes its size, asked only",
+        "where the page of a hundred got no answer."
       ]
     }
   ]

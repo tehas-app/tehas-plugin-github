@@ -1061,7 +1061,307 @@
       "form": "body"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "BodiesHistory",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "first": 99,
+        "n0": 7,
+        "use0": true,
+        "n1": 8,
+        "use1": true,
+        "n2": 9999,
+        "use2": true,
+        "n3": 7,
+        "use3": true,
+        "n4": 0,
+        "use4": false,
+        "n5": 0,
+        "use5": false,
+        "n6": 0,
+        "use6": false,
+        "n7": 0,
+        "use7": false,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "BodiesHistory",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "first": 99,
+          "n0": 7,
+          "use0": true,
+          "n1": 8,
+          "use1": true,
+          "n2": 9999,
+          "use2": true,
+          "n3": 7,
+          "use3": true,
+          "n4": 0,
+          "use4": false,
+          "n5": 0,
+          "use5": false,
+          "n6": 0,
+          "use6": false,
+          "n7": 0,
+          "use7": false,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "99383047f3c091bc3c554dd0696c9d86e0d180a35b5a4d275e2ec8468d82c1ec",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "edits/several/7-8-9999-7.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "BodiesHistory",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "first": 99,
+        "n0": 7,
+        "use0": true,
+        "n1": 0,
+        "use1": false,
+        "n2": 0,
+        "use2": false,
+        "n3": 0,
+        "use3": false,
+        "n4": 0,
+        "use4": false,
+        "n5": 0,
+        "use5": false,
+        "n6": 0,
+        "use6": false,
+        "n7": 0,
+        "use7": false,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "BodiesHistory",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "first": 99,
+          "n0": 7,
+          "use0": true,
+          "n1": 0,
+          "use1": false,
+          "n2": 0,
+          "use2": false,
+          "n3": 0,
+          "use3": false,
+          "n4": 0,
+          "use4": false,
+          "n5": 0,
+          "use5": false,
+          "n6": 0,
+          "use6": false,
+          "n7": 0,
+          "use7": false,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "99383047f3c091bc3c554dd0696c9d86e0d180a35b5a4d275e2ec8468d82c1ec",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "edits/several/7.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "BodiesHistory",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "first": 99,
+        "n0": 8,
+        "use0": true,
+        "n1": 0,
+        "use1": false,
+        "n2": 0,
+        "use2": false,
+        "n3": 0,
+        "use3": false,
+        "n4": 0,
+        "use4": false,
+        "n5": 0,
+        "use5": false,
+        "n6": 0,
+        "use6": false,
+        "n7": 0,
+        "use7": false,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "BodiesHistory",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "first": 99,
+          "n0": 8,
+          "use0": true,
+          "n1": 0,
+          "use1": false,
+          "n2": 0,
+          "use2": false,
+          "n3": 0,
+          "use3": false,
+          "n4": 0,
+          "use4": false,
+          "n5": 0,
+          "use5": false,
+          "n6": 0,
+          "use6": false,
+          "n7": 0,
+          "use7": false,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "99383047f3c091bc3c554dd0696c9d86e0d180a35b5a4d275e2ec8468d82c1ec",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "edits/several/8.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "BodiesHistory",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "first": 99,
+        "n0": 9999,
+        "use0": true,
+        "n1": 0,
+        "use1": false,
+        "n2": 0,
+        "use2": false,
+        "n3": 0,
+        "use3": false,
+        "n4": 0,
+        "use4": false,
+        "n5": 0,
+        "use5": false,
+        "n6": 0,
+        "use6": false,
+        "n7": 0,
+        "use7": false,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "BodiesHistory",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "first": 99,
+          "n0": 9999,
+          "use0": true,
+          "n1": 0,
+          "use1": false,
+          "n2": 0,
+          "use2": false,
+          "n3": 0,
+          "use3": false,
+          "n4": 0,
+          "use4": false,
+          "n5": 0,
+          "use5": false,
+          "n6": 0,
+          "use6": false,
+          "n7": 0,
+          "use7": false,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "99383047f3c091bc3c554dd0696c9d86e0d180a35b5a4d275e2ec8468d82c1ec",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "edits/several/9999.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -1072,7 +1372,7 @@
         "number": 20
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -1080,7 +1380,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -1340,7 +1640,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -1351,7 +1651,7 @@
         "number": 20
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -1359,7 +1659,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -1489,7 +1789,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -1500,7 +1800,7 @@
         "number": 7
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -1508,7 +1808,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -1520,11 +1820,11 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-cursor_null_number_7.json",
+      "recording": "counted/rec-widget/g-IssueFirst-cursor_null_number_7.json",
       "form": "body"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -1551,7 +1851,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -1575,7 +1875,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -1587,7 +1887,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_E.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_E.json",
       "form": "body",
       "laws": "factory"
     },
@@ -1634,7 +1934,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -1645,7 +1945,7 @@
         "number": 7
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -1653,7 +1953,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -1665,7 +1965,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-cursor_null_number_7.json",
+      "recording": "counted/rec-widget/g-IssueParts-cursor_null_number_7.json",
       "form": "body",
       "laws": "factory"
     },
@@ -2065,7 +2365,7 @@
       "laws": "factory"
     },
     {
-      "operation": "OpenWorkEvents",
+      "operation": "OpenWorkEventsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -2091,7 +2391,7 @@
         ]
       },
       "body": {
-        "operationName": "OpenWorkEvents",
+        "operationName": "OpenWorkEventsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -2114,7 +2414,7 @@
           ]
         }
       },
-      "query_sha256": "41438530e1ae00107f43c9eec8dc905f536be90e2cdb3af31e26cda8cce36135",
+      "query_sha256": "fe454552e3011815d497532d4e1fb56394526b54313b1e8a9fc3fbdbfa667356",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -2126,7 +2426,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-OpenWorkEvents-cursor_null_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_EVENT_RENA.json",
+      "recording": "counted/rec-widget/g-OpenWorkEvents-cursor_null_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_EVENT_RENA.json",
       "form": "body",
       "laws": "factory"
     },
@@ -3371,7 +3671,7 @@
       "form": "body"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3380,7 +3680,7 @@
       "query": [],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -3388,7 +3688,7 @@
           "since": null
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3400,7 +3700,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/delta-issues-first.json",
+      "recording": "counted/rec-widget/delta-issues-first.json",
       "form": "body",
       "laws": "factory"
     },
@@ -3686,7 +3986,7 @@
       "laws": "factory"
     },
     {
-      "operation": "BodyEdit",
+      "operation": "IssueText",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3701,14 +4001,14 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "BodyEdit",
+        "operationName": "IssueText",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 7
         }
       },
-      "query_sha256": "9f5d3234aeb49890d13c47b71c4ffa4dab17e8797aa1d9c124ffcb1ec4c3a9e4",
+      "query_sha256": "59d8f791dccb88214d7d2750583be4a7d1ceb237bc703a12634eceba7152bd74",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3720,12 +4020,11 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-BodyEdit-7.json",
-      "form": "body",
-      "laws": "factory"
+      "recording": "rec-widget/g-IssueText-7.json",
+      "form": "body"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3740,7 +4039,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -3748,7 +4047,7 @@
           "since": null
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3804,7 +4103,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3815,7 +4114,7 @@
         "number": 1
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -3823,7 +4122,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3835,12 +4134,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-1.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-1.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3851,7 +4150,7 @@
         "number": 10
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -3859,7 +4158,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3871,12 +4170,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-10.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-10.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3887,7 +4186,7 @@
         "number": 11
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -3895,7 +4194,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3907,12 +4206,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-11.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-11.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3923,7 +4222,7 @@
         "number": 12
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -3931,7 +4230,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3943,12 +4242,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-12.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-12.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3959,7 +4258,7 @@
         "number": 13
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -3967,7 +4266,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -3979,12 +4278,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-13.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-13.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -3995,7 +4294,7 @@
         "number": 14
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4003,7 +4302,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4015,12 +4314,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-14.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-14.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4031,7 +4330,7 @@
         "number": 15
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4039,7 +4338,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4051,12 +4350,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-15.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-15.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4067,7 +4366,7 @@
         "number": 16
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4075,7 +4374,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4087,12 +4386,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-16.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-16.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4103,7 +4402,7 @@
         "number": 2
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4111,7 +4410,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4123,12 +4422,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-2.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-2.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4139,7 +4438,7 @@
         "number": 3
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4147,7 +4446,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4159,12 +4458,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-3.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-3.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4175,7 +4474,7 @@
         "number": 4
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4183,7 +4482,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4195,12 +4494,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-4.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-4.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4211,7 +4510,7 @@
         "number": 5
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4219,7 +4518,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4231,12 +4530,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-5.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-5.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4247,7 +4546,7 @@
         "number": 6
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4255,7 +4554,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4267,12 +4566,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-6.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-6.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4283,7 +4582,7 @@
         "number": 9
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4291,7 +4590,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4303,7 +4602,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-9.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-9.json",
       "form": "body",
       "laws": "factory"
     },
@@ -4350,7 +4649,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4361,7 +4660,7 @@
         "number": 17
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4369,7 +4668,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4381,12 +4680,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-17.json",
+      "recording": "counted/rec-widget/g-IssueParts-17.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -4397,7 +4696,7 @@
         "number": 8
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -4405,7 +4704,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -4417,7 +4716,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-8.json",
+      "recording": "counted/rec-widget/g-IssueParts-8.json",
       "form": "body",
       "laws": "factory"
     },
@@ -5595,7 +5894,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5606,7 +5905,7 @@
         "number": 17
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5614,7 +5913,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5626,12 +5925,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-17.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-17.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5642,7 +5941,7 @@
         "number": 18
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5650,7 +5949,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5662,12 +5961,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-18.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-18.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5678,7 +5977,7 @@
         "number": 19
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5686,7 +5985,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5698,12 +5997,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-19.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-19.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5714,7 +6013,7 @@
         "number": 25
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5722,7 +6021,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5734,12 +6033,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-25.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-25.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5750,7 +6049,7 @@
         "number": 26
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5758,7 +6057,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5770,12 +6069,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-26.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-26.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5786,7 +6085,7 @@
         "number": 27
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5794,7 +6093,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5806,12 +6105,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-27.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-27.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5822,7 +6121,7 @@
         "number": 7
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5830,7 +6129,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5842,12 +6141,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-7.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-7.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -5858,7 +6157,7 @@
         "number": 8
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -5866,7 +6165,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -5878,7 +6177,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-8.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-8.json",
       "form": "body",
       "laws": "factory"
     },
@@ -6639,7 +6938,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6650,7 +6949,7 @@
         "number": 17
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6658,7 +6957,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6670,12 +6969,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-17.json",
+      "recording": "counted/rec-widget/g-IssueFirst-17.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6686,7 +6985,7 @@
         "number": 18
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6694,7 +6993,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6706,11 +7005,11 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-18.json",
+      "recording": "counted/rec-widget/g-IssueFirst-18.json",
       "form": "body"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6721,7 +7020,7 @@
         "number": 19
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6729,7 +7028,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6741,12 +7040,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-19.json",
+      "recording": "counted/rec-widget/g-IssueFirst-19.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6757,7 +7056,7 @@
         "number": 25
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6765,7 +7064,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6777,12 +7076,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-25.json",
+      "recording": "counted/rec-widget/g-IssueFirst-25.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6793,7 +7092,7 @@
         "number": 26
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6801,7 +7100,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6813,12 +7112,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-26.json",
+      "recording": "counted/rec-widget/g-IssueFirst-26.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6829,7 +7128,7 @@
         "number": 27
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6837,7 +7136,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6849,12 +7148,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-27.json",
+      "recording": "counted/rec-widget/g-IssueFirst-27.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6865,7 +7164,7 @@
         "number": 8
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6873,7 +7172,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6885,12 +7184,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-8.json",
+      "recording": "counted/rec-widget/g-IssueFirst-8.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6901,7 +7200,7 @@
         "number": 18
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6909,7 +7208,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6921,12 +7220,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-18.json",
+      "recording": "counted/rec-widget/g-IssueParts-18.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6937,7 +7236,7 @@
         "number": 19
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6945,7 +7244,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6957,12 +7256,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-19.json",
+      "recording": "counted/rec-widget/g-IssueParts-19.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -6973,7 +7272,7 @@
         "number": 25
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -6981,7 +7280,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -6993,12 +7292,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-25.json",
+      "recording": "counted/rec-widget/g-IssueParts-25.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -7009,7 +7308,7 @@
         "number": 26
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -7017,7 +7316,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -7029,12 +7328,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-26.json",
+      "recording": "counted/rec-widget/g-IssueParts-26.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueParts",
+      "operation": "IssuePartsCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -7045,7 +7344,7 @@
         "number": 27
       },
       "body": {
-        "operationName": "IssueParts",
+        "operationName": "IssuePartsCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -7053,7 +7352,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "query_sha256": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -7065,7 +7364,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueParts-27.json",
+      "recording": "counted/rec-widget/g-IssueParts-27.json",
       "form": "body",
       "laws": "factory"
     },
@@ -8546,7 +8845,7 @@
       "form": "body"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8561,7 +8860,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8569,7 +8868,7 @@
           "since": "2026-12-22T06:32:44Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8581,12 +8880,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-00.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-00.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8601,7 +8900,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8609,7 +8908,7 @@
           "since": "2026-12-22T06:32:45Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8621,12 +8920,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-01.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-01.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8641,7 +8940,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8649,7 +8948,7 @@
           "since": "2026-12-22T06:32:46Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8661,12 +8960,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-02.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-02.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8681,7 +8980,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8689,7 +8988,7 @@
           "since": "2026-12-22T06:32:47Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8701,12 +9000,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-03.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-03.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8721,7 +9020,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8729,7 +9028,7 @@
           "since": "2026-12-22T06:32:48Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8741,12 +9040,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-04.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-04.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8761,7 +9060,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8769,7 +9068,7 @@
           "since": "2026-12-22T06:32:55Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8781,12 +9080,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-05.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-05.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8801,7 +9100,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8809,7 +9108,7 @@
           "since": "2026-12-22T06:32:56Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8821,12 +9120,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-06.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-06.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8841,7 +9140,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8849,7 +9148,7 @@
           "since": "2026-12-22T06:32:57Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8861,12 +9160,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-07.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-07.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8881,7 +9180,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8889,7 +9188,7 @@
           "since": "2026-12-22T06:32:58Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8901,12 +9200,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-08.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-08.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8921,7 +9220,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8929,7 +9228,7 @@
           "since": "2026-12-22T06:32:59Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8941,12 +9240,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-09.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-09.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -8961,7 +9260,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -8969,7 +9268,7 @@
           "since": "2026-12-22T06:33:00Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -8981,12 +9280,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-10.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-10.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9001,7 +9300,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9009,7 +9308,7 @@
           "since": "2026-12-22T06:33:01Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9021,12 +9320,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-11.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-11.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9041,7 +9340,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9049,7 +9348,7 @@
           "since": "2026-12-22T06:33:02Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9061,12 +9360,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-12.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-12.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9081,7 +9380,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9089,7 +9388,7 @@
           "since": "2026-12-22T06:33:03Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9101,12 +9400,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-13.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-13.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9121,7 +9420,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9129,7 +9428,7 @@
           "since": "2026-12-22T06:33:04Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9141,12 +9440,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-14.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-14.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9161,7 +9460,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9169,7 +9468,7 @@
           "since": "2026-12-22T06:34:01Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9181,12 +9480,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-15.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-15.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9201,7 +9500,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9209,7 +9508,7 @@
           "since": "2026-12-22T06:34:03Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9221,12 +9520,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-16.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-16.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9241,7 +9540,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9249,7 +9548,7 @@
           "since": "2026-12-22T12:57:27Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9261,12 +9560,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-17.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-17.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9281,7 +9580,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9289,7 +9588,7 @@
           "since": "2026-12-22T13:08:54Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9301,7 +9600,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-DeltaIssues-since-18.json",
+      "recording": "counted/rec-widget/g-DeltaIssues-since-18.json",
       "form": "body",
       "laws": "factory"
     },
@@ -9394,7 +9693,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9421,7 +9720,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9445,7 +9744,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9457,12 +9756,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-17.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-17.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9489,7 +9788,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9513,7 +9812,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9525,12 +9824,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-18.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-18.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9557,7 +9856,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9581,7 +9880,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9593,12 +9892,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-19.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-19.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9625,7 +9924,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9649,7 +9948,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9661,12 +9960,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-25.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-25.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9693,7 +9992,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9717,7 +10016,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9729,12 +10028,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-26.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-26.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9761,7 +10060,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9785,7 +10084,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9797,12 +10096,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-27.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-27.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -9829,7 +10128,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -9853,7 +10152,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -9865,7 +10164,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-8.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-8.json",
       "form": "body",
       "laws": "factory"
     },
@@ -10083,7 +10382,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10102,7 +10401,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10110,7 +10409,7 @@
           "since": "2026-12-22T06:32:44Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10127,7 +10426,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10146,7 +10445,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10154,7 +10453,7 @@
           "since": "2026-12-22T06:32:45Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10171,7 +10470,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10190,7 +10489,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10198,7 +10497,7 @@
           "since": "2026-12-22T06:32:46Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10215,7 +10514,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10234,7 +10533,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10242,7 +10541,7 @@
           "since": "2026-12-22T06:32:47Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10259,7 +10558,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10278,7 +10577,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10286,7 +10585,7 @@
           "since": "2026-12-22T06:32:48Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10303,7 +10602,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10322,7 +10621,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10330,7 +10629,7 @@
           "since": "2026-12-22T06:32:55Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10347,7 +10646,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10366,7 +10665,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10374,7 +10673,7 @@
           "since": "2026-12-22T06:32:56Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10391,7 +10690,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10410,7 +10709,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10418,7 +10717,7 @@
           "since": "2026-12-22T06:32:57Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10435,7 +10734,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10454,7 +10753,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10462,7 +10761,7 @@
           "since": "2026-12-22T06:32:58Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10479,7 +10778,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10498,7 +10797,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10506,7 +10805,7 @@
           "since": "2026-12-22T06:32:59Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10523,7 +10822,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10542,7 +10841,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10550,7 +10849,7 @@
           "since": "2026-12-22T06:33:00Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10567,7 +10866,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10586,7 +10885,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10594,7 +10893,7 @@
           "since": "2026-12-22T06:33:01Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10611,7 +10910,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10630,7 +10929,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10638,7 +10937,7 @@
           "since": "2026-12-22T06:33:02Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10655,7 +10954,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10674,7 +10973,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10682,7 +10981,7 @@
           "since": "2026-12-22T06:33:03Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10699,7 +10998,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10718,7 +11017,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10726,7 +11025,7 @@
           "since": "2026-12-22T06:33:04Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10743,7 +11042,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10762,7 +11061,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10770,7 +11069,7 @@
           "since": "2026-12-22T06:34:01Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10787,7 +11086,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10806,7 +11105,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10814,7 +11113,7 @@
           "since": "2026-12-22T06:34:03Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10831,7 +11130,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10850,7 +11149,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10858,7 +11157,7 @@
           "since": "2026-12-22T12:57:27Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -10875,7 +11174,7 @@
       "laws": "factory"
     },
     {
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -10894,7 +11193,7 @@
       ],
       "filled": {},
       "body": {
-        "operationName": "DeltaIssues",
+        "operationName": "DeltaIssuesCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -10902,7 +11201,7 @@
           "since": "2026-12-22T13:08:54Z"
         }
       },
-      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "query_sha256": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15300,7 +15599,7 @@
       "form": "body"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15311,14 +15610,14 @@
         "number": 20
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 20
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15335,7 +15634,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15346,14 +15645,14 @@
         "number": 20
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 20
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15370,7 +15669,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15381,14 +15680,14 @@
         "number": 7
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 7
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15400,11 +15699,11 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-cursor_null_number_7-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-cursor_null_number_7-no-null-args.json",
       "form": "body"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15431,7 +15730,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -15454,7 +15753,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15466,7 +15765,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIG-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIG-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
@@ -15603,7 +15902,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15614,14 +15913,14 @@
         "number": 1
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 1
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15633,12 +15932,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-1-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-1-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15649,14 +15948,14 @@
         "number": 10
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 10
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15668,12 +15967,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-10-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-10-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15684,14 +15983,14 @@
         "number": 11
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 11
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15703,12 +16002,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-11-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-11-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15719,14 +16018,14 @@
         "number": 12
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 12
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15738,12 +16037,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-12-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-12-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15754,14 +16053,14 @@
         "number": 13
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 13
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15773,12 +16072,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-13-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-13-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15789,14 +16088,14 @@
         "number": 14
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 14
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15808,12 +16107,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-14-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-14-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15824,14 +16123,14 @@
         "number": 15
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 15
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15843,12 +16142,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-15-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-15-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15859,14 +16158,14 @@
         "number": 16
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 16
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15878,12 +16177,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-16-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-16-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15894,14 +16193,14 @@
         "number": 2
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 2
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15913,12 +16212,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-2-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-2-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15929,14 +16228,14 @@
         "number": 3
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 3
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15948,12 +16247,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-3-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-3-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15964,14 +16263,14 @@
         "number": 4
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 4
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -15983,12 +16282,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-4-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-4-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -15999,14 +16298,14 @@
         "number": 5
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 5
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16018,12 +16317,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-5-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-5-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16034,14 +16333,14 @@
         "number": 6
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 6
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16053,12 +16352,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-6-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-6-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16069,14 +16368,14 @@
         "number": 9
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 9
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16088,7 +16387,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-9-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-9-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
@@ -16133,7 +16432,7 @@
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16144,14 +16443,14 @@
         "number": 17
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 17
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16163,12 +16462,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-17-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-17-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16179,14 +16478,14 @@
         "number": 18
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 18
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16198,12 +16497,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-18-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-18-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16214,14 +16513,14 @@
         "number": 19
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 19
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16233,12 +16532,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-19-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-19-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16249,14 +16548,14 @@
         "number": 25
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 25
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16268,12 +16567,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-25-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-25-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16284,14 +16583,14 @@
         "number": 26
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 26
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16303,12 +16602,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-26-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-26-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16319,14 +16618,14 @@
         "number": 27
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 27
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16338,12 +16637,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-27-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-27-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16354,14 +16653,14 @@
         "number": 7
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 7
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16373,12 +16672,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-7-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-7-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16389,14 +16688,14 @@
         "number": 8
       },
       "body": {
-        "operationName": "IssueBlockers",
+        "operationName": "IssueBlockersCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 8
         }
       },
-      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "query_sha256": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16408,12 +16707,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueBlockers-8-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueBlockers-8-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16424,14 +16723,14 @@
         "number": 17
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 17
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16443,12 +16742,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-17-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-17-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16459,14 +16758,14 @@
         "number": 18
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 18
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16478,11 +16777,11 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-18-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-18-no-null-args.json",
       "form": "body"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16493,14 +16792,14 @@
         "number": 19
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 19
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16512,12 +16811,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-19-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-19-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16528,14 +16827,14 @@
         "number": 25
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 25
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16547,12 +16846,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-25-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-25-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16563,14 +16862,14 @@
         "number": 26
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 26
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16582,12 +16881,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-26-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-26-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16598,14 +16897,14 @@
         "number": 27
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 27
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16617,12 +16916,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-27-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-27-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16633,14 +16932,14 @@
         "number": 8
       },
       "body": {
-        "operationName": "IssueFirst",
+        "operationName": "IssueFirstCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
           "number": 8
         }
       },
-      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "query_sha256": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16652,12 +16951,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirst-8-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirst-8-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16684,7 +16983,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -16707,7 +17006,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16719,12 +17018,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-17-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-17-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16751,7 +17050,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -16774,7 +17073,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16786,12 +17085,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-18-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-18-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16818,7 +17117,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -16841,7 +17140,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16853,12 +17152,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-19-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-19-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16885,7 +17184,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -16908,7 +17207,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16920,12 +17219,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-25-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-25-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -16952,7 +17251,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -16975,7 +17274,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -16987,12 +17286,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-26-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-26-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -17019,7 +17318,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -17042,7 +17341,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -17054,12 +17353,12 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-27-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-27-no-null-args.json",
       "form": "body",
       "laws": "factory"
     },
     {
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "instance": {
         "owner": "acme",
         "repo": "widget"
@@ -17086,7 +17385,7 @@
         ]
       },
       "body": {
-        "operationName": "IssueFirstWhole",
+        "operationName": "IssueFirstWholeCounted",
         "variables": {
           "owner": "acme",
           "name": "widget",
@@ -17109,7 +17408,7 @@
           ]
         }
       },
-      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "query_sha256": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -17121,7 +17420,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "rec-widget/g-IssueFirstWhole-8-no-null-args.json",
+      "recording": "counted/rec-widget/g-IssueFirstWhole-8-no-null-args.json",
       "form": "body",
       "laws": "factory"
     }

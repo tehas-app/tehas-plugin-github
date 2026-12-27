@@ -1,0 +1,35 @@
+{
+  "operation": "actions.run",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/actions/runs/{run_id}",
+  "origin": "api",
+  "keys": [
+    [
+      "exclude_pull_requests",
+      "text(4)"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "run_id",
+      "ty": "bigid",
+      "source": "adapter"
+    }
+  ],
+  "order": 2000
+}

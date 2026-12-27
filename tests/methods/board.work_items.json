@@ -1,0 +1,31 @@
+{
+  "name": "board.work_items",
+  "reads": [
+    "WorkItemsCounted",
+    "IssueEventsLast",
+    "IssueEventsLastMoved",
+    "OneTicketNotes",
+    "OpenPulls",
+    "TicketClosers",
+    "PullByNumber",
+    "ChangeCloses"
+  ],
+  "entry_rows": [
+    "board.work-items",
+    "board.work-item-events",
+    "board.work-item-events-moved",
+    "board.open-pulls",
+    "board.ticket-closers",
+    "board.change-alone",
+    "board.change-links"
+  ],
+  "row_reads": [
+    "WorkItemsCounted",
+    "IssueEventsLast",
+    "IssueEventsLastMoved",
+    "OpenPulls",
+    "TicketClosers",
+    "PullByNumber",
+    "ChangeCloses"
+  ]
+}

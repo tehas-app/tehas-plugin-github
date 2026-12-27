@@ -2,7 +2,7 @@
   "name": "blueprints.several",
   "reads": [
     "issues.get",
-    "BodyEdit",
+    "IssueText",
     "tickets.notes"
   ],
   "followed": [

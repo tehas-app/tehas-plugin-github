@@ -1,0 +1,16 @@
+{
+  "name": "code-host-writes.merge_as",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "pulls.get",
+      "pulls.merge",
+      "git.ref.get"
+    ]
+  },
+  "shim_values": [
+    "no",
+    "head",
+    "subject"
+  ]
+}

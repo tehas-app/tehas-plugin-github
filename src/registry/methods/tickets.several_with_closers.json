@@ -6,6 +6,8 @@
     "writes": 0,
     "operations": [
       "IssuesWithClosers",
+      "OpenPulls",
+      "TicketClosers",
       "ChangeCloses"
     ]
   },
@@ -24,6 +26,26 @@
       "comment": [
         "The links of a change that its list did not give, asked after",
         "every other request of a read."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "open-pulls",
+      "operation": "OpenPulls",
+      "order": 182,
+      "comment": [
+        "The open changes of the project, each with its origin and its links:",
+        "for a ticket whose page did not give every change."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-closers",
+      "operation": "TicketClosers",
+      "order": 183,
+      "comment": [
+        "Every change of one ticket, a page after the other, where the open",
+        "changes of the project do not say which ones the page left out."
       ]
     }
   ]

@@ -1,6 +1,6 @@
 //! The typed readers of the open-work pages that ask more than the plain
-//! queue page: `OpenWorkEvents`, `OpenWorkChanges` and
-//! `OpenWorkEventsChanges` of the corpus. Each decodes one document's
+//! queue page: `OpenWorkEventsCounted`, `OpenWorkChangesCounted` and
+//! `OpenWorkEventsChangesCounted` of the corpus. Each decodes one document's
 //! 2xx answer into the ports' value: the queue page, read as
 //! [`crate::reads_graphql::open_work`] reads it, with each issue's
 //! history read from the events the page holds and its open closing
@@ -50,6 +50,7 @@ use tehas_ports::Unread;
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
 use crate::reads_graphql::{self, Got};
+use crate::ticket_closers::{page_note, OPEN_MAX};
 
 /// A reader's answer inside the module: None is an answer that does not
 /// parse as its document, and `Some(Err(word))` one that parses and is
@@ -96,10 +97,11 @@ pub const NOTES_PAGE: usize = 100;
 pub const PAGE_LADDER: [usize; 4] = [WORK_PAGE, 12, 6, 5];
 
 /// The changes that close one issue a page asks for, the factory's
-/// `CLOSING_MAX`. An issue with more is `Unread(Cut)`.
+/// `CLOSING_MAX`. What more an issue has is read apart
+/// ([`crate::ticket_closers`]).
 const CLOSING_MAX: usize = 10;
 
-/// The open work read of the page with events (`OpenWorkEvents`): the
+/// The open work read of the page with events (`OpenWorkEventsCounted`): the
 /// open issues of the one page, each its own answer, in the site's
 /// order, each ticket with its history read from the events the page
 /// holds. The closing changes are what this document does not ask: a
@@ -110,25 +112,45 @@ const CLOSING_MAX: usize = 10;
 /// fails its entry alone, and so does one whose events the one answer
 /// cannot vouch.
 pub fn open_work_events(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    worded(queue_page(body, true, false, &[]))
+    worded(queue_page(body, Events::Every, false, &[]))
 }
 
 /// The open work read of the page with the closing changes
-/// (`OpenWorkChanges`): the open issues of the one page, each with the
+/// (`OpenWorkChangesCounted`): the open issues of the one page, each with the
 /// open changes of this project the site links as closing it, read as
 /// `open_changes` reads a change. The history is what this document
 /// does not ask: a list not read. The page is held to as in
 /// [`open_work_events`].
 pub fn open_work_changes(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    worded(queue_page(body, false, true, &[]))
+    worded(queue_page(body, Events::NotAsked, true, &[]))
 }
 
-/// The open work read of the page with both (`OpenWorkEventsChanges`):
+/// The open work read of the page with both (`OpenWorkEventsChangesCounted`):
 /// each issue with its history read from the page's events and its open
 /// closing changes read from the page's links, as the dispatcher's poll
 /// asks the queue.
 pub fn open_work_events_changes(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    worded(queue_page(body, true, true, &[]))
+    worded(queue_page(body, Events::Every, true, &[]))
+}
+
+/// The events a read asks of each ticket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Events {
+    /// None.
+    NotAsked,
+    /// Every event of the item types the document takes.
+    Every,
+    /// Those of the kinds the ask names, where an event of a listed type
+    /// that reads as unknown is of none, but a ticket's move.
+    Named,
+}
+
+impl Events {
+    /// Whether an event of item type `typename`, read as `what`, stands in
+    /// this ask.
+    fn takes(self, typename: &str, what: &wit::Happened) -> bool {
+        self != Events::Named || reads_graphql::of_the_kinds(typename, what)
+    }
 }
 
 /// One page of a walked queue: the site's count, its word that a
@@ -200,7 +222,7 @@ pub struct Apart {
 /// older side of any ticket's notes is told, never cut for the number.
 pub fn work_page(
     body: &[u8],
-    events: bool,
+    events: Events,
     changes: bool,
     not_read: &[String],
     notes: bool,
@@ -216,7 +238,7 @@ pub fn work_page(
 /// holds its answer by `data`, which no error survives.
 fn page_answer(
     body: &[u8],
-    events: bool,
+    events: Events,
     changes: bool,
     not_read: &[String],
     walked: bool,
@@ -345,7 +367,7 @@ pub struct ApartPage {
 
 /// One page of the ticket's own events document, held to the number
 /// the caller asked it by.
-pub fn apart_page(body: &[u8], number: u64) -> Got<ApartPage> {
+pub fn apart_page(body: &[u8], number: u64, asked: Events) -> Got<ApartPage> {
     let page = crate::reads_windows::events_page(body).map_err(|_| Unread::Malformed)?;
     if page.number != number {
         return Err(Unread::Inconsistent);
@@ -358,7 +380,12 @@ pub fn apart_page(body: &[u8], number: u64) -> Got<ApartPage> {
         .filter(|e| !e.is_null())
         .ok_or(Unread::Malformed)?;
     Ok(ApartPage {
-        events: page.events.into_iter().map(|(_, event)| event).collect(),
+        events: page
+            .events
+            .into_iter()
+            .filter(|(typename, event)| asked.takes(typename, &event.what))
+            .map(|(_, event)| event)
+            .collect(),
         nodes: events
             .get("nodes")
             .and_then(Value::as_array)
@@ -390,7 +417,7 @@ pub struct NotesPage {
 /// never cut for the number: `more` says it and `cursor` names the mark
 /// to read back under. A null note is the answer's `Inconsistent`; a
 /// note or a window whose fields do not read is `Malformed`.
-fn notes_window(comments: &Value, link_base: &str) -> Read<NotesPage> {
+pub(crate) fn notes_window(comments: &Value, link_base: &str) -> Read<NotesPage> {
     let page = comments.get("pageInfo").filter(|p| !p.is_null())?;
     let more = page.get("hasPreviousPage").and_then(Value::as_bool)?;
     let cursor = page
@@ -441,11 +468,16 @@ pub fn notes_page(body: &[u8], number: u64, link_base: &str) -> Got<NotesPage> {
 /// makes it by, its author and last editor, its times, and its text
 /// without our markers; the link opens the ticket at the note, the
 /// shape the site gives every comment its anchor. The editor answer is
-/// the one the notes read gives its notes. An edited note the answer
-/// leaves without an editor of an id is refused as a marker: the standing
+/// the one the notes read gives its notes; an edit whose account the site
+/// no longer names is its ghost's. An edited note the answer leaves
+/// without an editor of an id is refused as a marker: the standing
 /// rule vouches no edit the answers leave unaccounted for, so the markers
 /// the reading found stand refused, empty, while the text stands whole
 /// (the find-marked rule, tehas-app/tehas-plugin-github#196).
+///
+/// The text and its last edit come from one answer, and we take it that
+/// GitHub gives the two of one moment there; it is not shown. If it does
+/// not, a stranger's text is given with a trusted account as its editor.
 fn note_of(note: &Value, link_base: &str) -> Option<wit_site::Comment> {
     let id = note
         .get("databaseId")
@@ -459,7 +491,7 @@ fn note_of(note: &Value, link_base: &str) -> Option<wit_site::Comment> {
         Some(at) => Some(reads_graphql::from_iso(at)?),
     };
     let author = actor(note.get("author"))?;
-    let editor = actor(note.get("editor"))?;
+    let editor = actor(note.get("editor"))?.or_else(|| edited.map(|_| reads_graphql::ghost()));
     let (body, markers) = crate::reads_rest::read_markers(raw);
     let vouched = editor.as_ref().is_some_and(|e| e.id.is_some());
     Some(wit_site::Comment {
@@ -483,7 +515,8 @@ fn note_of(note: &Value, link_base: &str) -> Option<wit_site::Comment> {
 /// The account an actor answer gives: None where the site names nobody,
 /// and None from the reader where a named actor does not read. The kind
 /// is the site's typename, the id the database id it makes the account
-/// by, the login folded as the world asks.
+/// by, the login folded as every read folds it
+/// ([`reads_graphql::folded`]).
 fn actor(v: Option<&Value>) -> Option<Option<wit_site::Account>> {
     match v {
         None | Some(Value::Null) => Some(None),
@@ -511,7 +544,7 @@ fn actor(v: Option<&Value>) -> Option<Option<wit_site::Account>> {
             };
             Some(Some(wit_site::Account {
                 realm: wit_site::Realm::Tickets,
-                login: login.to_ascii_lowercase(),
+                login: reads_graphql::folded(login),
                 id,
                 kind,
             }))
@@ -523,7 +556,8 @@ fn actor(v: Option<&Value>) -> Option<Option<wit_site::Account>> {
 /// ones of `IssuesWithClosers`, or with `every` those of every state of
 /// `OneTicketClosers`. Either answers in the slot of the number asked, a
 /// slot it holds not for it being `Inconsistent`, as is a count its
-/// nodes do not reach; more open changes than the ten is `Cut`.
+/// nodes do not reach; more open changes of the repository than the ten is
+/// `Cut`.
 pub fn apart_closers(body: &[u8], number: &str, every: bool) -> Got<Got<wit::TookChangeDigest>> {
     let slots = reads_graphql::closers_slots(body, |node, here| {
         closing(node, here, CLOSERS_PAGE, "baseRepository", every)
@@ -541,7 +575,7 @@ pub fn apart_closers(body: &[u8], number: &str, every: bool) -> Got<Got<wit::Too
 }
 
 /// The changes page of the closers document, the `first` it asks.
-const CLOSERS_PAGE: usize = 20;
+pub(crate) const CLOSERS_PAGE: usize = 20;
 
 /// The carried labels that stand for a vouch: the marks the ask reads
 /// no events of vouch for nothing and against nothing.
@@ -559,7 +593,7 @@ pub fn kept(not_read: &[String], labels: &[String]) -> Vec<String> {
 /// item; the page itself is read as the plain read reads it.
 fn queue_page(
     body: &[u8],
-    events: bool,
+    events: Events,
     changes: bool,
     not_read: &[String],
 ) -> Read<Vec<(String, Got<wit_site::WorkItem>)>> {
@@ -595,7 +629,7 @@ fn queue_page(
 fn item_of(
     node: &Value,
     here: Option<u64>,
-    events: bool,
+    events: Events,
     changes: bool,
     not_read: &[String],
     notes: bool,
@@ -610,10 +644,10 @@ fn item_of(
         };
     }
     let mut busy: Option<(usize, Vec<String>, Unread)> = None;
-    if events {
+    if events != Events::NotAsked {
         // The marks the ask reads no events of stand aside.
         let carried = kept(not_read, &work.ticket.digest.labels);
-        match page_history(node, here, &carried)? {
+        match page_history(node, here, &carried, events)? {
             History::Whole(took) => work.ticket.history = took,
             History::Word(word) => return Some(Err(word)),
             History::Apart { word, pages } => {
@@ -645,7 +679,7 @@ fn item_of(
 /// What the events the page holds came to: whole, or unable to vouch
 /// with the plan of the ticket's own read, or a word that read mends
 /// no more either.
-enum History {
+pub(crate) enum History {
     /// The page vouched the history whole.
     Whole(wit_site::TookTicketEvent),
     /// The page cannot vouch the history: `word` is the page's own
@@ -683,7 +717,12 @@ pub(crate) fn history_pages(total: u64) -> usize {
 /// walked read's room rule in `adapter_export`). Words no second
 /// question mends, a count the nodes do not reach and a node the page
 /// counts and answers with nothing, stay the item's own.
-fn page_history(node: &Value, here: Option<u64>, carried: &[String]) -> Option<History> {
+pub(crate) fn page_history(
+    node: &Value,
+    here: Option<u64>,
+    carried: &[String],
+    asked: Events,
+) -> Option<History> {
     let events = node.get("events").filter(|e| !e.is_null())?;
     let page = events.get("pageInfo").filter(|p| !p.is_null())?;
     let total = events.get("totalCount").and_then(Value::as_u64);
@@ -722,7 +761,12 @@ fn page_history(node: &Value, here: Option<u64>, carried: &[String]) -> Option<H
             return None;
         }
         match reads_graphql::event_of(event, milestone, here) {
-            Some(Some(happened)) => items.push(happened),
+            Some(Some(happened)) => {
+                let typename = event.get("__typename").and_then(Value::as_str)?;
+                if asked.takes(typename, &happened.what) {
+                    items.push(happened);
+                }
+            }
             Some(None) => {}
             None => return None,
         }
@@ -791,10 +835,11 @@ pub(crate) fn vouches(events: &[Value], carried: &[String]) -> bool {
 /// project left out, and every change not open unless `every` asks for
 /// those too, each that stands here read whole as `open_changes` reads
 /// it, in number order and never the same number twice. A connection the one answer cannot vouch whole is
-/// no answer: more changes than the page asked for are `Cut`, a count
-/// the nodes do not reach is `Inconsistent`, and a change that does not
-/// read whole is the item's own word.
-fn closing(
+/// no answer: a count the nodes do not reach is `Inconsistent`, and a change
+/// that does not read whole is the item's own word. More open changes of the
+/// repository than [`OPEN_MAX`] are `Cut`. More changes than the page asked
+/// for have the note of it behind them ([`page_note`]).
+pub(crate) fn closing(
     node: &Value,
     here: Option<u64>,
     page: usize,
@@ -810,7 +855,9 @@ fn closing(
         return None;
     }
     if let Err(word) = reads_graphql::counted(total, nodes.len(), Some(page)) {
-        return Some(Err(word));
+        if word != Unread::Cut {
+            return Some(Err(word));
+        }
     }
     let mut kept = Vec::new();
     let mut open = 0usize;
@@ -836,20 +883,24 @@ fn closing(
             continue;
         }
         match pull.get("state").and_then(Value::as_str)? {
-            "OPEN" => open += 1,
+            "OPEN" => {}
             _ if every => {}
             _ => continue,
         }
-        kept.push(take!(reads_graphql::pull_of(pull, here)));
+        let change = take!(reads_graphql::pull_of(pull, here));
+        let own = !change.from_fork && matches!(change.state, wit::ChangeState::Open);
+        open += usize::from(own);
+        kept.push(change);
     }
     // `number_of` vouched each number a decimal, so each parses.
     kept.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
     if kept.windows(2).any(|w| w[0].no == w[1].no) {
         return Some(Err(Unread::Inconsistent));
     }
-    if open > CLOSING_MAX {
+    if open > OPEN_MAX {
         return Some(Err(Unread::Cut));
     }
+    kept.extend(take!(page_note(references, here, page, base_key)));
     Some(Ok(wit::TookChangeDigest {
         items: kept,
         more: false,

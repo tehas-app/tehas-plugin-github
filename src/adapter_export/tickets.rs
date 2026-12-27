@@ -34,7 +34,7 @@ pub(crate) enum Carries {
     /// milestone words beside the component's stamp, and the walk
     /// keeps what the filter takes.
     ClosedWalk,
-    /// The open work page (`OpenWork`): every open ticket, no mark, no
+    /// The open work page (`OpenWorkCounted`): every open ticket, no mark, no
     /// kind and no target. Its `open` narrows nothing: the board's open
     /// work is open tickets alone, whatever `open` says.
     OpenWork,
@@ -406,7 +406,7 @@ impl wit_site::GuestTickets for Tickets {
                 let merged: Vec<_> = answers
                     .iter_mut()
                     .filter_map(|(_, answer)| answer.as_mut().ok())
-                    .map(|ticket| &mut ticket.merged)
+                    .map(|ticket| merged_changes(&ticket.digest, &mut ticket.merged))
                     .collect();
                 let mut host = IssueAsk {
                     port: "tickets",
@@ -434,10 +434,10 @@ impl wit_site::GuestTickets for Tickets {
     /// kept on both arms: the host fills the document's `$types` from
     /// the call's `only` with the factory port's kind table, and the
     /// read keeps the events of the kinds asked alone: an event of an
-    /// item type `only` names that reads as no kind asked (the unknown
-    /// among them) is not answered. A kind no item type gives (the
-    /// priority, the unknown) and an empty `only` are refused before any
-    /// request
+    /// item type `only` names that reads as no kind asked is not
+    /// answered. The unknown is a ticket's move into this project, asked
+    /// of the documents that select one. A kind no item type gives (the
+    /// priority) and an empty `only` are refused before any request
     /// ([`history_item_types`](crate::reads_graphql::history_item_types)).
     /// With no `only` every event is answered, of any type. The key is
     /// checked before any request and the issue every page answers held
@@ -461,8 +461,20 @@ impl wit_site::GuestTickets for Tickets {
             None => true,
             Some(kinds) => {
                 typenames.contains(typename)
+                    && crate::reads_graphql::of_the_kinds(typename, &event.what)
                     && kinds.contains(&crate::reads_graphql::kind_of_happening(&event.what))
             }
+        };
+        // A move is selected by documents of their own, asked where `only`
+        // names its kind.
+        let moves = crate::reads_graphql::asks_moves(only.iter().flatten().copied());
+        let (forward, back) = if moves {
+            ("IssueEventsMoved", "IssueEventsLastMoved")
+        } else {
+            (
+                crate::reads_windows::ISSUE_EVENTS,
+                crate::reads_windows::ISSUE_EVENTS_LAST,
+            )
         };
         let mut host = IssueAsk {
             port: "tickets",
@@ -471,7 +483,7 @@ impl wit_site::GuestTickets for Tickets {
         if let wit_site::Window::Last(wanted) = window {
             let (events, more) = crate::reads_windows::events_back(
                 &mut host,
-                crate::reads_windows::ISSUE_EVENTS_LAST,
+                back,
                 number,
                 wanted as usize,
                 None,
@@ -485,7 +497,7 @@ impl wit_site::GuestTickets for Tickets {
         let bound = self.whole_window("tickets", &window)?;
         let items = crate::reads_windows::events_whole(
             &mut host,
-            crate::reads_windows::ISSUE_EVENTS,
+            forward,
             number,
             bound as usize,
             None,
@@ -515,7 +527,7 @@ impl wit_site::GuestTickets for Tickets {
     /// page
     /// ([`notes_back`](crate::reads_windows::notes_back)): the key is
     /// then a number like the count's. The edited notes carry their
-    /// editors, by [`fill_editors`].
+    /// editors, by [`with_editors`].
     fn notes(
         &self,
         key: wit_site::TicketKey,
@@ -528,25 +540,20 @@ impl wit_site::GuestTickets for Tickets {
                 port: "tickets",
                 caller: self.caller.clone(),
             };
-            let answer = host
-                .ask(
+            let last = |host: &mut IssueAsk| {
+                let answer = host.ask(
                     crate::reads_rest::issue::ISSUES_GET,
                     notes_count_call(number),
-                )
-                .map_err(|outcome| self.recorded("tickets", outcome))?;
-            let issue = crate::reads_rest::issue::read_issue(number, &answer.body)
-                .map_err(|outcome| self.recorded("tickets", outcome))?;
-            let (mut items, more) = crate::reads_windows::notes_back(
-                &mut host,
-                crate::reads_rest::issue::NOTES,
-                number,
-                issue.comments,
-                wanted as usize,
-            )
-            .map_err(|outcome| self.recorded("tickets", outcome))?;
-            fill_editors(&mut host, number, &mut items)
-                .map_err(|outcome| self.recorded("tickets", outcome))?;
-            return Ok(wit_site::TookComment { items, more });
+                )?;
+                let issue = crate::reads_rest::issue::read_issue(number, &answer.body)?;
+                let operation = crate::reads_rest::issue::NOTES;
+                let (count, wanted) = (issue.comments, wanted as usize);
+                crate::reads_windows::notes_back(host, operation, number, count, wanted)
+                    .map(|(items, more)| wit_site::TookComment { items, more })
+            };
+            let took = last(&mut host).map_err(|outcome| self.recorded("tickets", outcome))?;
+            return with_editors(&mut host, number, took, |host| last(host).ok())
+                .map_err(|outcome| self.recorded("tickets", outcome));
         }
         let bound = self.whole_window("tickets", &window)?;
         let walked = match self.notes_walked(&key, bound) {
@@ -555,8 +562,9 @@ impl wit_site::GuestTickets for Tickets {
             }
             other => other,
         };
-        let mut items = match walked {
-            Ok(items) => items,
+        let whole = |items| wit_site::TookComment { items, more: false };
+        let took = match walked {
+            Ok(items) => whole(items),
             Err(NotesStopped::Rule(outcome)) => return Err(self.recorded("tickets", outcome)),
             Err(NotesStopped::Asked(outcome)) => return Err(outcome),
         };
@@ -566,11 +574,19 @@ impl wit_site::GuestTickets for Tickets {
                     port: "tickets",
                     caller: self.caller.clone(),
                 };
-                fill_editors(&mut host, number, &mut items)
-                    .map_err(|outcome| self.recorded("tickets", outcome))?;
+                // Where the second walk has no answer the first one stands,
+                // and the call met no failure to report.
+                let again = |_: &mut IssueAsk| {
+                    let told = self.reports.take();
+                    let walked = self.notes_walked(&key, bound).ok().map(whole);
+                    self.reports.replace(told);
+                    walked
+                };
+                return with_editors(&mut host, number, took, again)
+                    .map_err(|outcome| self.recorded("tickets", outcome));
             }
         }
-        Ok(wit_site::TookComment { items, more: false })
+        Ok(took)
     }
 
     /// The whole edit history of the one comment, oldest first. The id
@@ -613,7 +629,7 @@ impl wit_site::GuestTickets for Tickets {
             let whole = self.read_met(
                 "tickets",
                 "note-edits",
-                edits_call(number, cursor.as_deref()),
+                crate::reads_rest::issue::edits_call(number, cursor.as_deref()),
                 None,
                 read_note_edits,
             );
@@ -709,7 +725,10 @@ impl wit_site::GuestTickets for Tickets {
         let mut closed =
             crate::reads_lists::closed_since(&mut host, &filter, since, bound as usize)
                 .map_err(|outcome| self.recorded("tickets", outcome))?;
-        let merged = closed.iter_mut().map(|ticket| &mut ticket.merged).collect();
+        let merged = closed
+            .iter_mut()
+            .map(|ticket| merged_changes(&ticket.digest, &mut ticket.merged))
+            .collect();
         let before = host.asked;
         let cut = merged_settled(&mut host, before, merged)
             .map_err(|outcome| self.recorded("tickets", outcome))?;
@@ -792,9 +811,14 @@ impl wit_site::GuestTickets for Tickets {
     /// than the bound, and more pages than the page cap, are
     /// `Unread(Cut)` with none read, never a short list; notes past
     /// their bound fall back to the whole read's own words, the body's,
-    /// read before the notes were asked. A read that fails is the
-    /// answer: a ticket not read is never left out. The found keys
-    /// stand in list order.
+    /// read before the notes were asked. "Not there" is said only of
+    /// lists that did not move while they were read; one that did is read
+    /// once more, and is `Unread(Inconsistent)` if it moves again. A
+    /// ticket whose notes are not read whole fails the search only where
+    /// no other ticket holds the marker and that one could
+    /// ([`marked_tickets`]). A read that fails otherwise is the answer: a
+    /// ticket not read is never left out. The found keys stand in list
+    /// order.
     fn find_marked(
         &self,
         mark: wit_site::Mark,
@@ -845,6 +869,48 @@ impl wit_site::GuestTickets for Tickets {
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
+    /// A served read, walked page by page
+    /// ([`crate::reads_label_names::label_names`]).
+    fn label_names(&self, bound: wit_site::Bound) -> Answer<wit_site::LabelNames> {
+        let _call = in_call("tickets.label_names");
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_label_names::label_names(&mut host, bound)
+            .map_err(|outcome| self.recorded("tickets", outcome))
+    }
+
+    /// A served persisted read of ten aliases, the host filling the
+    /// numbers ([`crate::reads_parts_since`]): each key its own answer,
+    /// the failure of the whole question every key's. No key asks nothing.
+    fn parts_since(
+        &self,
+        keys: Vec<wit_site::TicketKey>,
+    ) -> Vec<(wit_site::TicketKey, Answer<wit_site::PartSince>)> {
+        let _call = in_call("tickets.parts_since");
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        let together = || {
+            let numbers = self.asked_numbers("tickets", &keys)?;
+            let aliases = self.read_asked(
+                "tickets",
+                "parts-since",
+                no_words(),
+                Some(NO_PROJECT),
+                |_, body| crate::reads_parts_since::parts_since(body),
+            )?;
+            let answers = crate::reads_aliases::held(aliases, &numbers)
+                .map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
+            let answers = answers
+                .into_iter()
+                .map(|answer| answer.map_err(crate::bindings::outcome_to_world));
+            Ok(keys.iter().cloned().zip(answers).collect())
+        };
+        each_key(&keys, together())
+    }
+
     /// A served read, walked page by page ([`crate::reads_lists::targets`]):
     /// every page asks the size of the list under the route's listed
     /// keys beside the state word that takes open and closed milestones
@@ -891,15 +957,14 @@ impl wit_site::GuestTickets for Tickets {
         if instance().is_none() {
             return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
         }
-        let mut asker = IssueAsk {
-            port: "tickets",
-            caller: self.caller.clone(),
+        let mut host = Worded {
+            words: delta_words,
+            asker: IssueAsk {
+                port: "tickets",
+                caller: self.caller.clone(),
+            },
         };
-        let mut host = |operation: &str, call: Call| {
-            let (route, call) = delta_words(operation, call);
-            asker.ask(&route, call)
-        };
-        crate::reads_delta::tickets(&mut host, from.as_deref(), bound)
+        learning(|learnt| crate::reads_delta::tickets(&mut host, learnt, from.as_deref(), bound))
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
@@ -920,23 +985,55 @@ impl wit_site::GuestTickets for Tickets {
 
 // ------------------------------------------------------------ the deltas
 
-/// The changes that closed each of several tickets, settled together after
-/// `before` requests ([`links_settled`]): one that is not whole then is
-/// left out of every ticket. What it gives is of each ticket whether it is
-/// cut: it holds one that must not be left out.
+/// A ticket with the changes that closed it.
+fn merged_changes<'a>(
+    digest: &wit_site::TicketDigest,
+    changes: &'a mut Vec<wit_site::ChangeDigest>,
+) -> ticket_closers::Ticket<'a> {
+    ticket_closers::Ticket {
+        number: crate::reads_lists::number_of(digest).unwrap_or_default(),
+        changes,
+    }
+}
+
+/// The merged changes of each of several tickets, settled together after
+/// `before` requests: first those that the page of a ticket did not give
+/// ([`ticket_closers::read_closers`]), then the links ([`links_settled`]),
+/// where one that is not whole is left out of every ticket. What it gives is of each ticket
+/// whether it is cut: not all of its changes are known, or it holds one that
+/// must not be left out.
 fn merged_settled<A: Ask>(
     host: &mut A,
     before: usize,
-    mut tickets: Vec<&mut Vec<wit_site::ChangeDigest>>,
+    mut tickets: Vec<ticket_closers::Ticket<'_>>,
 ) -> Result<Vec<bool>, Outcome> {
-    let holds: usize = tickets.iter().map(|merged| held(*merged)).sum();
-    let read = of_list(before, LIST_ROOM.saturating_sub(holds));
-    let changes = tickets.iter_mut().flat_map(|merged| merged.iter_mut());
+    let room = |tickets: &[ticket_closers::Ticket<'_>]| {
+        let holds: usize = tickets.iter().map(|ticket| held(ticket.changes)).sum();
+        LIST_ROOM.saturating_sub(holds)
+    };
+    let closers = ticket_closers::Read {
+        states: ticket_closers::States::Merged,
+        pages: before,
+        before,
+        every: false,
+        room: room(&tickets),
+    };
+    let again = tickets.iter_mut().map(|ticket| ticket_closers::Ticket {
+        number: ticket.number,
+        changes: ticket.changes,
+    });
+    let closers = ticket_closers::read_closers(host, again.collect(), &closers)?;
+    tell_tickets(&BTreeSet::new(), &closers);
+    let read = of_list(before, room(&tickets));
+    let changes = tickets
+        .iter_mut()
+        .flat_map(|ticket| ticket.changes.iter_mut());
     let kept = links_settled(host, changes.collect(), read)?;
-    let settled = tickets.into_iter().map(|merged| {
-        let cut = merged.iter().any(|change| kept.contains(&change.no));
-        merged.retain(|change| !change_links::marked(change));
-        cut
+    let settled = tickets.into_iter().enumerate().map(|(at, ticket)| {
+        let changes = ticket.changes;
+        let cut = changes.iter().any(|change| kept.contains(&change.no));
+        changes.retain(|change| !change_links::marked(change));
+        cut || closers.cut.contains(&at)
     });
     Ok(settled.collect())
 }
@@ -951,11 +1048,20 @@ pub(crate) fn delta_words(operation: &str, mut call: Call) -> (String, Call) {
     match operation {
         crate::reads_delta::DELTA_ISSUES => {
             move_words(&mut call, &[("since", "since"), ("cursor", "cursor")]);
-            ("DeltaIssues".to_string(), call)
+            ("DeltaIssuesCounted".to_string(), call)
+        }
+        crate::reads_delta::DELTA_ISSUES_PAGE => {
+            let words = [("since", "since"), ("cursor", "cursor"), ("first", "first")];
+            move_words(&mut call, &words);
+            ("DeltaIssuesPageCounted".to_string(), call)
         }
         crate::reads_delta::DELTA_CHANGES => {
             move_words(&mut call, &[("after", "cursor")]);
             ("DeltaPullsOldest".to_string(), call)
+        }
+        crate::reads_delta::DELTA_CHANGES_PAGE => {
+            move_words(&mut call, &[("after", "cursor"), ("first", "first")]);
+            ("DeltaPullsOldestPage".to_string(), call)
         }
         other => (other.to_string(), call),
     }
@@ -996,6 +1102,11 @@ const MARKED_PAGES: u32 = 10;
 /// a ticket's comments whole under.
 const MARKED_NOTES_MAX: usize = 1_000;
 
+/// The seconds in which a note that a ticket counts may still be missing
+/// from the list of its notes: the time the manifest gives a write to be
+/// shown, `adapter.settle_seconds`.
+const MARKED_SETTLES: i64 = 60;
+
 /// The width of a comment's REST number, the word the comment routes
 /// carry under their own type.
 const BIGID_DIGITS: usize = 20;
@@ -1003,24 +1114,6 @@ const BIGID_DIGITS: usize = 20;
 /// The most pages of the by-number comment edits document one read
 /// turns, the cap the comment pages keep.
 const EDITS_PAGES: usize = 100;
-
-/// The words of a by-number comment edits question: the number of the
-/// issue the comment stands on, and the mark of the next page once the
-/// walk carries one — the component's plain words and nothing else, the
-/// host filling the repository words from the instance.
-fn edits_call(number: u64, cursor: Option<&str>) -> Call {
-    let mut variables = vec![("number".to_string(), number.to_string())];
-    if let Some(cursor) = cursor {
-        variables.push(("cursor".to_string(), cursor.to_string()));
-    }
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables,
-        body: None,
-        trigger: None,
-    }
-}
 
 /// The outcome of the windowed ticket's digest read that failed, judged
 /// for absence as the standing read judges it
@@ -1146,12 +1239,17 @@ fn notes_count_call(number: u64) -> Call {
 /// ([`issue::ask_comment_edits`]) these two are the read's failure
 /// instead. A note that the walk to the end of the list does not meet, and
 /// every note of an issue that is gone, keeps its edit time with no editor
-/// named at any size.
+/// named at any size. So does one whose answered edit is not the edit of the
+/// text the page gave ([`issue::last_edit`]): an editor is never told with
+/// words that are not theirs. A note with its editor has the time of that
+/// edit; one edited in the second it was written keeps the page's later
+/// time, so an edit never looks like none.
 fn fill_editors(
     host: &mut IssueAsk,
     number: u64,
     items: &mut [wit_site::Comment],
-) -> Result<(), Outcome> {
+) -> Result<Filled, Outcome> {
+    let mut filled = Filled::Whole;
     let mut waiting: std::collections::BTreeMap<u64, usize> = items
         .iter()
         .enumerate()
@@ -1165,36 +1263,96 @@ fn fill_editors(
     let mut rung = 0usize;
     for _page in 1..=EDITS_PAGES {
         if waiting.is_empty() {
-            return Ok(());
+            return Ok(filled);
         }
         let page = issue::ask_comment_edits(host, number, cursor.as_deref(), &mut rung)
             .and_then(|a| crate::reads_graphql::edits_page(&a.body).map_err(Outcome::Unread));
         let page = match page {
             Ok(Some(page)) => page,
             Err(outcome) if rung > 0 => return Err(outcome),
-            Ok(None) | Err(_) => return Ok(()),
+            Ok(None) | Err(_) => return Ok(Filled::Unanswered),
         };
         for node in &page.nodes {
-            if let Some(at) = waiting.remove(&node.id) {
-                items[at].editor = node.editor.clone();
+            let Some(item) = waiting.remove(&node.id).map(|at| &mut items[at]) else {
+                continue;
+            };
+            let updated = item.edited.unwrap_or(item.created);
+            match issue::last_edit(node, updated, item.raw.as_deref()) {
+                issue::LastEdit::By(editor, at) => {
+                    item.editor = Some(editor);
+                    if at != item.created {
+                        item.edited = Some(at);
+                    }
+                }
+                issue::LastEdit::Suspect => filled = Filled::Unmatched,
+                issue::LastEdit::Never | issue::LastEdit::Refused => {}
             }
         }
         match page.next.filter(|_| page.more) {
             Some(next) => cursor = Some(next),
-            None => return Ok(()),
+            None => return Ok(filled),
         }
     }
-    match rung > 0 && !waiting.is_empty() {
-        true => Err(Outcome::Unread(Unread::Cut)),
-        false => Ok(()),
+    match (rung > 0, waiting.is_empty()) {
+        (true, false) => Err(Outcome::Unread(Unread::Cut)),
+        (false, false) => Ok(Filled::Unanswered),
+        (_, true) => Ok(filled),
     }
 }
 
-/// The tickets carrying the mark, in list order: the list read page by
-/// page under the mark's and the state's own words, pull requests left
-/// out, more tickets than the bound and more pages than the page cap
-/// both `Unread(Cut)` with none read; then each hit in list order,
-/// whole and its notes, asked of [`marked_hit`].
+/// How the walk of [`fill_editors`] ended.
+#[derive(PartialEq)]
+enum Filled {
+    /// Every note it met is answered.
+    Whole,
+    /// A note's text and its answered edit do not agree.
+    Unmatched,
+    /// A question had no answer, or pages were left.
+    Unanswered,
+}
+
+/// The notes read, each edited one with its editor ([`fill_editors`]). Where
+/// an answered edit is not the one of the text its page gave, the notes are
+/// read once more by `again` and their editors asked once more, so an edit
+/// between the two questions is told with its own editor. What does not agree
+/// even then stays as the page gave it, edited at its time with no editor
+/// named. Where asking again has no answer, for the notes or for their
+/// editors, the first one stands.
+fn with_editors(
+    host: &mut IssueAsk,
+    number: u64,
+    mut took: wit_site::TookComment,
+    again: impl FnOnce(&mut IssueAsk) -> Option<wit_site::TookComment>,
+) -> Result<wit_site::TookComment, Outcome> {
+    if fill_editors(host, number, &mut took.items)? != Filled::Unmatched {
+        return Ok(took);
+    }
+    let Some(mut fresh) = again(host) else {
+        return Ok(took);
+    };
+    Ok(match fill_editors(host, number, &mut fresh.items) {
+        Ok(Filled::Whole | Filled::Unmatched) => fresh,
+        Ok(Filled::Unanswered) | Err(_) => took,
+    })
+}
+
+/// The tickets carrying the mark and holding the marker, in list order:
+/// each of [`marked_list`], whole and its notes, asked of [`marked_hit`],
+/// a ticket that changed while it was read once more.
+///
+/// The answer is whole or it is none: a caller takes it for every ticket
+/// there is, and the first filed of them, which GitHub lists last, for the
+/// one to keep. So a ticket that could hold the marker and is not read whole
+/// makes the search unread, also where the marker stands on another one:
+/// `Unread(Cut)` where its notes are past their bound ([`Hit::TooMany`]) or
+/// no request is left to read it, else `Unread(Inconsistent)` where it moved
+/// twice. A key that names another item cannot stand on it
+/// ([`crate::markers_edit::names_other`]): such a ticket is passed over.
+///
+/// A question that is `Unread(Cut)`, the call having no requests left or the
+/// host having cut the answer, ends the search. What is found stands where
+/// no ticket that is left could hold the marker. A search that found none
+/// does not know.
 fn marked_tickets(
     host: &mut IssueAsk,
     label: &str,
@@ -1202,52 +1360,107 @@ fn marked_tickets(
     kind: &wit_site::MarkerKind,
     key: &wit_site::MarkerKey,
 ) -> Result<wit_site::WholeTicketKey, Outcome> {
-    let mut hits: Vec<u64> = Vec::new();
-    let mut read_to_the_end = false;
-    for page in 1..=MARKED_PAGES {
-        let answer = host.ask("tickets.find_marked", marked_list_call(label, state, page))?;
-        let root: serde_json::Value =
-            serde_json::from_slice(&answer.body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
-        let items = root.as_array().ok_or(Outcome::Unread(Unread::Malformed))?;
-        if items.len() > MARKED_PER_PAGE {
-            return Err(Outcome::Unread(Unread::Inconsistent));
-        }
-        let short = items.len() < MARKED_PER_PAGE;
-        for item in items {
-            if item.get("pull_request").is_some_and(|p| !p.is_null()) {
-                continue;
-            }
-            let number = item
-                .get("number")
-                .and_then(serde_json::Value::as_u64)
-                .filter(|n| *n > 0)
-                .ok_or(Outcome::Unread(Unread::Malformed))?;
-            hits.push(number);
-            if hits.len() > MARKED_MAX {
-                return Err(Outcome::Unread(Unread::Cut));
-            }
-        }
-        if short {
-            read_to_the_end = true;
-            break;
-        }
-    }
-    // More pages than the page cap is `Unread(Cut)`, never a short
-    // list: the tenth page answering full says the site holds more.
-    if !read_to_the_end {
-        return Err(Outcome::Unread(Unread::Cut));
-    }
+    let hits = issue::twice(host, |host| marked_list(host, label, state))?;
     // The standing of an editor that is not ours is asked once per
     // account within one search: the same maintainer mending several
     // hits costs one permission read (tehas-app/tehas-plugin-github#196).
     let mut standing: std::collections::BTreeMap<u64, bool> = std::collections::BTreeMap::new();
     let mut found = Vec::new();
-    for number in hits {
-        if marked_hit(host, &mut standing, number, kind, key)? {
-            found.push(wit_site::TicketKey::Number(number.to_string()));
+    let mut moved = false;
+    let other = |number: &u64| crate::markers_edit::names_other(kind, key, *number);
+    for (at, &number) in hits.iter().enumerate() {
+        let mut short = None;
+        match issue::twice(host, |host| {
+            marked_hit(host, &mut standing, &mut short, number, kind, key)
+        }) {
+            Ok(Hit::Marked) => found.push(wit_site::TicketKey::Number(number.to_string())),
+            Ok(Hit::Unmarked) => {}
+            Ok(Hit::TooMany) if !other(&number) => return Err(Outcome::Unread(Unread::Cut)),
+            Ok(Hit::TooMany) => {}
+            Err(Outcome::Unread(Unread::Inconsistent)) => moved |= !other(&number),
+            Err(Outcome::Unread(Unread::Cut))
+                if !found.is_empty() && hits[at..].iter().all(other) =>
+            {
+                break;
+            }
+            Err(why) => return Err(why),
         }
     }
+    if moved {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
     Ok(found)
+}
+
+/// What one ticket is to the search.
+enum Hit {
+    /// The marker stands on it.
+    Marked,
+    /// The marker does not stand on it.
+    Unmarked,
+    /// Its notes are past their bound, and what was read has no marker.
+    TooMany,
+}
+
+/// The numbers of the tickets carrying the mark, in list order: the list
+/// read under the mark's and the state's own words, pull requests left
+/// out, as long as a page names a next one, for a page may give fewer
+/// items than it has places, or is full. More tickets than the bound and
+/// more pages than the page cap are both `Unread(Cut)`. GitHub gives no
+/// count of the list, and a ticket that leaves it moves the later ones over
+/// a page's edge: every page but the last is read again at the end, and one
+/// that does not hold the same items is `Unread(Inconsistent)`.
+fn marked_list(host: &mut IssueAsk, label: &str, state: &str) -> Result<Vec<u64>, Outcome> {
+    let mut hits: Vec<u64> = Vec::new();
+    let mut pages: Vec<Vec<u64>> = Vec::new();
+    loop {
+        // More pages than the page cap is `Unread(Cut)`, never a short
+        // list: here the tenth page was not the last one.
+        if pages.len() == MARKED_PAGES as usize {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        let (page, next) = marked_list_page(host, label, state, pages.len() as u32 + 1)?;
+        hits.extend(page.iter().filter(|(_, ticket)| *ticket).map(|(no, _)| no));
+        if hits.len() > MARKED_MAX {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        if !next && page.len() < MARKED_PER_PAGE {
+            break;
+        }
+        pages.push(page.into_iter().map(|(no, _)| no).collect());
+    }
+    for (at, held) in (1..).zip(&pages) {
+        let (again, _) = marked_list_page(host, label, state, at)?;
+        if !again.iter().map(|(no, _)| no).eq(held) {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+    }
+    Ok(hits)
+}
+
+/// The items of one page of the list, each its number and whether it is a
+/// ticket, a pull request being none; and whether the page names a next one.
+fn marked_list_page(
+    host: &mut IssueAsk,
+    label: &str,
+    state: &str,
+    page: u32,
+) -> Result<(Vec<(u64, bool)>, bool), Outcome> {
+    let malformed = Outcome::Unread(Unread::Malformed);
+    let answer = host.ask("tickets.find_marked", marked_list_call(label, state, page))?;
+    let root: serde_json::Value =
+        serde_json::from_slice(&answer.body).map_err(|_| malformed.clone())?;
+    let items = root.as_array().ok_or(malformed.clone())?;
+    if items.len() > MARKED_PER_PAGE {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    let read = items.iter().map(|item| {
+        let number = item.get("number").and_then(serde_json::Value::as_u64);
+        let ticket = item.get("pull_request").is_none_or(|p| p.is_null());
+        Some((number.filter(|n| *n > 0)?, ticket))
+    });
+    let read = read.collect::<Option<_>>().ok_or(malformed)?;
+    Ok((read, crate::reads_rest::has_next(&answer.headers)))
 }
 
 /// One page of the list: the mark's word under `labels`, the state
@@ -1272,10 +1485,11 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// Whether the ticket `number` is marked: its whole read first, its
 /// notes next. The body's own marker, asked of the seam, settles the
 /// hit before the notes are asked: ours and the issue never moved it
-/// marks, and no note is asked; where the issue moved, the body's last
-/// edit is asked and settles it (tehas-app/tehas-plugin-github#196):
-/// a body never edited marks, an editor that is a bot of the site
-/// marks with no standing asked (ours or another: only an account
+/// marks, and no note is asked; where the issue moved, its text and the
+/// text's last edit are asked in one question and settle it
+/// (tehas-app/tehas-plugin-github#196): the marker has to stand in that
+/// text too; a body never edited marks, an editor that is a bot of the
+/// site marks with no standing asked (ours or another: only an account
 /// with write on the project, or an App the project gave write on
 /// issues, can move the text of our bot), and an editor of any other
 /// account marks only of a triage standing or higher, the
@@ -1288,18 +1502,47 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// marker of an author who is not ours simply does not mark. The body
 /// not vouching, the notes are read page by page; past their bound,
 /// and past the page cap, the whole read's own words had their say
-/// before the notes were asked and did not vouch, and the read is
-/// `Unread(Cut)`, never a short answer (the industry, whose cut
+/// before the notes were asked and did not vouch, and the ticket is
+/// [`Hit::TooMany`], never a short answer (the industry, whose cut
 /// re-read without notes keeps the hit where the body vouches and cuts
-/// the call where it does not). A read that fails is the answer: a
-/// ticket not read is never left out.
+/// where it does not). A read that fails is the answer: a ticket not
+/// read is never left out.
 fn marked_hit(
     host: &mut IssueAsk,
     standing: &mut std::collections::BTreeMap<u64, bool>,
+    short: &mut Option<ShortNotes>,
     number: u64,
     kind: &wit_site::MarkerKind,
     key: &wit_site::MarkerKey,
-) -> Result<bool, Outcome> {
+) -> Result<Hit, Outcome> {
+    let (whole, sent) = marked_issue(host, number)?;
+    let (_, body) = crate::reads_rest::read_markers_of(&whole.raw, Some(number));
+    if crate::markers_edit::holds(&body, kind, key) && marked_ours(&whole.author) {
+        if whole.updated == whole.created {
+            return Ok(Hit::Marked);
+        }
+        // The issue moved since it opened: the body's own last edit
+        // settles the marker, the labels having moved the issue being
+        // no edit of the body at all (tehas-app/tehas-plugin-github#196).
+        if body_vouch(host, standing, number, kind, key)? {
+            return Ok(Hit::Marked);
+        }
+    }
+    // Past the bound the notes are no read taken whole: the body had
+    // its say above, and did not vouch.
+    if whole.comments > MARKED_NOTES_MAX {
+        return Ok(Hit::TooMany);
+    }
+    let settled = sent.is_some_and(|sent| sent - whole.updated > MARKED_SETTLES);
+    marked_note(host, standing, short, (&whole, settled), kind, key)
+}
+
+/// A reading of a ticket's notes that gave fewer than the ticket counts:
+/// that count, when the ticket last changed, and the notes in their order.
+type ShortNotes = (usize, i64, Vec<String>);
+
+/// The own read of ticket `number`, and when it was sent, where it says so.
+fn marked_issue(host: &mut IssueAsk, number: u64) -> Result<(issue::Issue, Option<i64>), Outcome> {
     let answer = host.ask(
         "tickets.find_marked_issue",
         Call {
@@ -1310,25 +1553,38 @@ fn marked_hit(
             trigger: None,
         },
     )?;
-    let whole = issue::read_issue(number, &answer.body)?;
-    let (_, body) = crate::reads_rest::read_markers_of(&whole.raw, Some(number));
-    if crate::markers_edit::holds(&body, kind, key) && marked_ours(&whole.author) {
-        if whole.updated == whole.created {
-            return Ok(true);
-        }
-        // The issue moved since it opened: the body's own last edit
-        // settles the marker, the labels having moved the issue being
-        // no edit of the body at all (tehas-app/tehas-plugin-github#196).
-        if body_vouch(host, standing, number)? {
-            return Ok(true);
-        }
-    }
-    // Past the bound the notes are no read taken whole: the body had
-    // its say above, and did not vouch.
-    if whole.comments > MARKED_NOTES_MAX {
-        return Err(Outcome::Unread(Unread::Cut));
-    }
-    let mut seen = 0usize;
+    let sent = crate::status::sent_at(&answer.headers);
+    Ok((issue::read_issue(number, &answer.body)?, sent))
+}
+
+/// Whether a note of the ticket marks it, its notes read page by page.
+/// `Unread(Inconsistent)` where a note's text and its last edit do not
+/// agree ([`note_vouch`]), and where no note marks it but the notes are not
+/// known to be all: fewer than the ticket's own read `whole` counts, or,
+/// over more than one page, where a note deleted between two pages moves
+/// the later ones over the edge, a ticket that a read after the last page
+/// does not give with the count and the time `whole` has. The caller then
+/// reads the ticket once more, and an answer that still is so stands.
+///
+/// But a count that stays above the notes GitHub lists is no doubt for
+/// ever. A note that is counted may be a new one that is not listed yet: the
+/// ticket has to be `settled`, its last change, which a new note is, more
+/// than [`MARKED_SETTLES`] before its read was sent. Then one page is the
+/// answer, for it is of one moment and no note leaves it for another. More
+/// pages are where a second reading gives the same count and time of the
+/// ticket and the same notes in the same order as the first, kept in
+/// `short`: a note deleted between two pages is on a page before that edge
+/// in the first reading and gone from the second.
+fn marked_note(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
+    short: &mut Option<ShortNotes>,
+    (whole, settled): (&issue::Issue, bool),
+    kind: &wit_site::MarkerKind,
+    key: &wit_site::MarkerKey,
+) -> Result<Hit, Outcome> {
+    let number = whole.number;
+    let mut seen: Vec<String> = Vec::new();
     let mut pages = 0u32;
     loop {
         pages += 1;
@@ -1356,41 +1612,45 @@ fn marked_hit(
                 continue;
             }
             if !edited.contains(&comment.id) {
-                return Ok(true);
+                return Ok(Hit::Marked);
             }
             // The marker is ours and the page says the note was
-            // edited: the by-number document answers who last edited
-            // it, and that settles the vouch as the body's own edit
-            // settles the body (tehas-app/tehas-plugin-github#196).
-            let editor = match note_editor(host, number, &comment.id)? {
-                Some(editor) => editor,
-                None => {
-                    // The pages ended without the comments own node:
-                    // no answer, the whole call refuses, never a
-                    // short list (the ruling tehas-app/tehas-plugin-github#196).
-                    return Err(Outcome::Refused(Refusal::Unsupported));
-                }
-            };
-            if ours_of(&editor) {
-                return Ok(true);
-            }
-            if editor_marks(host, standing, &editor)? {
-                return Ok(true);
+            // edited: its last edit settles the vouch as the body's own
+            // edit settles the body (tehas-app/tehas-plugin-github#196).
+            let mut stamps = page.touched_items.iter();
+            let stamp = stamps.find(|(id, _)| id.to_string() == comment.id);
+            let updated = stamp.map_or(comment.created, |(_, at)| *at);
+            if note_vouch(host, standing, number, comment, updated)? {
+                return Ok(Hit::Marked);
             }
             // Below triage the note does not mark and the search goes
             // on: a stranger could have planted it.
-            continue;
         }
-        seen += page.comments.len();
-        if page.comments.len() < MARKED_PER_PAGE || !page.next {
-            return Ok(false);
+        seen.extend(page.comments.into_iter().map(|comment| comment.id));
+        if !page.next {
+            break;
         }
         // Past the bound, and past the page cap, the notes are no read
         // taken whole: the body had its say before they were asked,
         // and did not vouch.
-        if seen >= MARKED_NOTES_MAX || pages >= MARKED_PAGES {
-            return Err(Outcome::Unread(Unread::Cut));
+        if seen.len() >= MARKED_NOTES_MAX || pages >= MARKED_PAGES {
+            return Ok(Hit::TooMany);
         }
+    }
+    let mut all = seen.len() >= whole.comments;
+    if !all {
+        let now = (whole.comments, whole.updated, seen);
+        all = settled && (pages == 1 || short.as_ref() == Some(&now));
+        *short = Some(now);
+    }
+    if all && pages > 1 {
+        let (again, _) = marked_issue(host, number)?;
+        all = again.comments == whole.comments && again.updated == whole.updated;
+    }
+    if all {
+        Ok(Hit::Unmarked)
+    } else {
+        Err(Outcome::Unread(Unread::Inconsistent))
     }
 }
 
@@ -1430,43 +1690,99 @@ fn no_answer_refused(why: Outcome) -> Outcome {
 }
 
 /// The body's own last edit settles a marker of ours on the body
-/// (tehas-app/tehas-plugin-github#196): a body the answer says was
-/// never edited marks, though the issue itself moved for a label or a
-/// milestone; an edit by a bot of the site, ours or another, marks
-/// with no standing asked; an edit by any other account marks only
-/// of a triage standing or higher; an edit with no editor named is no
-/// answer and refuses the whole call. Below triage the body does not
+/// (tehas-app/tehas-plugin-github#196). The body and its last edit are of
+/// one answer ([`issue::ask_issue_text`]), and the marker is looked for in
+/// that body: where it does not stand there, the body does not mark. A
+/// body the answer says was never edited marks, though the issue itself
+/// moved for a label or a milestone; an edit by a bot of the site, ours or
+/// another, marks with no standing asked; an edit by any other account
+/// marks only of a triage standing or higher; an edit with no editor named
+/// is no answer and refuses the whole call. Below triage the body does not
 /// mark, false, and the notes are read yet.
 fn body_vouch(
     host: &mut IssueAsk,
     standing: &mut std::collections::BTreeMap<u64, bool>,
     number: u64,
+    kind: &wit_site::MarkerKind,
+    key: &wit_site::MarkerKey,
 ) -> Result<bool, Outcome> {
-    let (edited, editor) =
-        crate::reads_rest::issue::ask_body_edit(host, number).map_err(no_answer_refused)?;
-    if edited.is_none() {
+    let text = issue::ask_issue_text(host, number).map_err(no_answer_refused)?;
+    let (_, markers) = crate::reads_rest::read_markers_of(&text.raw, Some(number));
+    if !crate::markers_edit::holds(&markers, kind, key) {
+        return Ok(false);
+    }
+    if text.edited.is_none() {
         return Ok(true);
     }
-    let Some(editor) = editor else {
+    let Some(editor) = text.editor else {
         return Err(Outcome::Refused(Refusal::Unsupported));
     };
-    if ours_of(&editor) {
-        return Ok(true);
-    }
-    editor_marks(host, standing, &editor)
+    may_vouch(host, standing, &editor)
 }
 
-/// Who last edited the note of the hit: the by-number document, paged
-/// by cursor as the note-edits read pages it, until its node answers
+/// Whether an account that last edited a text vouches for a marker in it:
+/// a bot of the site does ([`ours_of`]), any other by its standing
+/// ([`editor_marks`]).
+fn may_vouch(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
+    editor: &wit_site::Account,
+) -> Result<bool, Outcome> {
+    Ok(ours_of(editor) || editor_marks(host, standing, editor)?)
+}
+
+/// Whether the marker in the text of `note`, which its page calls edited at
+/// `updated`, is vouched for by the account of its last edit. The text is
+/// held to that edit ([`issue::last_edit`]): where the two do not agree,
+/// the answer is `Unread(Inconsistent)`. A last edit whose version is
+/// deleted or has no text holds no text: where it is the one the page is
+/// of, and its account could not vouch, the note does not mark, whatever
+/// its text is; else the whole call refuses. So it does where no last edit
+/// is told.
+///
+/// Where two accounts edited the note within one second, the hold cannot
+/// say whose text it is, and the call is refused until the next edit.
+///
+/// Two things here are GitHub's and not tried by us. We take it that
+/// `updated_at` of a comment moves by an edit of its text alone: were it to
+/// move by anything else, a note that was never edited would be refused. And
+/// GitHub's public help says that the author of a comment and anyone with
+/// write access can delete what an edit wrote from its history, and that who
+/// made the edit and when still shows.
+fn note_vouch(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
+    number: u64,
+    note: &wit_site::Comment,
+    updated: i64,
+) -> Result<bool, Outcome> {
+    let refused = Err(Outcome::Refused(Refusal::Unsupported));
+    let Some(node) = note_edit(host, number, &note.id)? else {
+        return refused;
+    };
+    match issue::last_edit(&node, updated, note.raw.as_deref()) {
+        issue::LastEdit::By(editor, _) => may_vouch(host, standing, &editor),
+        issue::LastEdit::Suspect => Err(Outcome::Unread(Unread::Inconsistent)),
+        issue::LastEdit::Never => refused,
+        issue::LastEdit::Refused => match node.editor.filter(|_| node.last_edited == Some(updated))
+        {
+            Some(editor) if !may_vouch(host, standing, &editor)? => Ok(false),
+            _ => refused,
+        },
+    }
+}
+
+/// The last edit of the note of the hit and its versions: the by-number
+/// document, paged by cursor as the note-edits read pages it, until its node answers
 /// this comment's own database id; None where the pages end without
 /// the answer, which the caller refuses as no answer
 /// (tehas-app/tehas-plugin-github#196). An id the search page gives
 /// that is no big figure is no note this read can vouch.
-fn note_editor(
+fn note_edit(
     host: &mut IssueAsk,
     number: u64,
     id: &str,
-) -> Result<Option<wit_site::Account>, Outcome> {
+) -> Result<Option<crate::reads_graphql::EditsNode>, Outcome> {
     let asked = match id.parse::<u64>() {
         Ok(asked) if crate::markers_edit::number(id, BIGID_DIGITS) => asked,
         _ => return Err(Outcome::Refused(Refusal::Unsupported)),
@@ -1485,8 +1801,8 @@ fn note_editor(
         let Some(page) = page else {
             return Ok(None);
         };
-        if let Some(node) = page.nodes.iter().find(|n| n.id == asked) {
-            return Ok(node.editor.clone());
+        if let Some(node) = page.nodes.into_iter().find(|n| n.id == asked) {
+            return Ok(Some(node));
         }
         if !page.more {
             return Ok(None);

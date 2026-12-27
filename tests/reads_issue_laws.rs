@@ -16,6 +16,7 @@ use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as wit_out;
 use github_adapter::reads_rest::issue::{self as reads_issue, Answered, Ask};
 use github_adapter::routes::{self, Call};
+use github_adapter::web_words::Instance;
 use serde_json::Value;
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -111,7 +112,7 @@ impl Ask for Fake {
         self.vars
             .push((operation.to_string(), call.variables.clone()));
         // Every ask of these reads carries no variable of its own,
-        // save the body edit document of a read that knows its
+        // save the text document of a read that knows its
         // number, which carries the number with the question
         // (tehas-app/tehas-plugin-github#196), the by-number edits
         // walk, which carries the number and, past the first page,
@@ -121,11 +122,11 @@ impl Ask for Fake {
         // number (tehas-app/tehas-plugin-github#305) and, past the first
         // page, the mark the last page gave
         // (tehas-app/tehas-plugin-github#316).
-        if operation == "BodyEdit" {
+        if operation == "IssueText" {
             assert_eq!(
                 call.variables.len(),
                 1,
-                "the body document carries its number alone"
+                "the text document carries its number alone"
             );
             assert_eq!(
                 call.variables[0].0, "number",
@@ -504,6 +505,83 @@ fn facts_lacking_a_field_every_repository_has_are_malformed() {
     );
 }
 
+// The ways of merging.
+
+/// The project `owner/name`, as the host names it.
+fn project(owner: &str, name: &str) -> Instance {
+    Instance::held(&wit::InstanceWords {
+        owner: owner.to_string(),
+        name: name.to_string(),
+    })
+    .expect("a held instance")
+}
+
+/// The three ways of the live recording, asked once; the restated
+/// recording of acme/widget holds none of the three words, and cannot
+/// tell.
+#[test]
+fn merge_ways_are_read_whole_or_not_told() {
+    let live = project("Tehas-App", "tehas-rec-releases");
+    let mut host = Fake::default().with("repos.get", recorded("repos-get-live.json"));
+    let ways = reads_issue::merge_ways(&mut host, &live).expect("the ways read");
+    assert!(ways.merge && ways.squash && ways.rebase);
+    assert_eq!(host.asked, vec![("repos.get".to_string(), vec![], vec![])]);
+
+    let widget = project("acme", "widget");
+    assert_eq!(
+        reads_issue::read_merge_ways(&recorded("repos-get-widget.json"), &widget).err(),
+        Some(Outcome::Refused(Refusal::Unsupported))
+    );
+}
+
+#[test]
+fn merge_ways_that_do_not_read_are_malformed() {
+    let live = project("tehas-app", "tehas-rec-releases");
+    for (way, value) in [
+        ("allow_merge_commit", Value::Null),
+        ("allow_squash_merge", "true".into()),
+        ("allow_rebase_merge", 1.into()),
+    ] {
+        let mut v = json("repos-get-live.json");
+        v[way] = value;
+        malformed(reads_issue::read_merge_ways(
+            v.to_string().as_bytes(),
+            &live,
+        ));
+    }
+    for body in [&b"not json"[..], b"[]", b"{}"] {
+        malformed(reads_issue::read_merge_ways(body, &live));
+    }
+}
+
+#[test]
+fn merge_ways_of_another_project_are_inconsistent() {
+    let body = recorded("repos-get-live.json");
+    inconsistent(reads_issue::read_merge_ways(
+        &body,
+        &project("tehas-app", "tehas"),
+    ));
+}
+
+/// An answer whose `full_name` is the project's, and whose page, owner or
+/// name is another's, tells no merge ways.
+#[test]
+fn merge_ways_of_an_answer_that_contradicts_itself_are_inconsistent() {
+    let live = project("tehas-app", "tehas-rec-releases");
+    for (field, value) in [
+        ("html_url", "https://github.com/tehas-app/tehas".into()),
+        ("owner", serde_json::json!({ "login": "acme" })),
+        ("name", "tehas".into()),
+    ] {
+        let mut v = json("repos-get-live.json");
+        v[field] = value;
+        inconsistent(reads_issue::read_merge_ways(
+            v.to_string().as_bytes(),
+            &live,
+        ));
+    }
+}
+
 #[test]
 fn facts_pass_the_sites_outcome_on() {
     let mut host = Fake::default();
@@ -603,14 +681,25 @@ fn a_blueprint_at_depth_cut_of_no_notes_is_the_issue_read_alone() {
     assert_eq!(b.revision, format!("{title}:{body}"));
 }
 
+/// The text of issue 7 as its touched read gives it, beside the last edit
+/// `edit` names.
+fn text_of(edit: &Value) -> Vec<u8> {
+    let issue = json("issues-get-7-touched.json");
+    let mut answer = edit.clone();
+    for part in ["number", "title", "body"] {
+        answer["data"]["repository"]["issue"][part] = issue[part].clone();
+    }
+    answer.to_string().into_bytes()
+}
+
 #[test]
 fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7-touched.json"))
-        .with("BodyEdit", recorded("body-edit-7.json"));
+        .with("IssueText", text_of(&json("body-edit-7.json")));
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let b = reads_issue::blueprint(&mut host, "7", &depth).expect("the blueprint");
-    assert_eq!(host.operations(), vec!["issues.get", "BodyEdit"]);
+    assert_eq!(host.operations(), vec!["issues.get", "IssueText"]);
     assert!(
         host.asked[1].1.is_empty() && host.asked[1].2.is_empty(),
         "the route takes no argument and no query of the caller"
@@ -618,7 +707,7 @@ fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     assert_eq!(
         host.vars[1],
         (
-            "BodyEdit".to_string(),
+            "IssueText".to_string(),
             vec![("number".to_string(), "7".to_string())]
         ),
         "the read that knows the number carries it with the question"
@@ -631,8 +720,9 @@ fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     let mut never = Fake::default()
         .with("issues.get", recorded("issues-get-7-touched.json"))
         .with(
-            "BodyEdit",
-            br#"{"data":{"repository":{"issue":{"lastEditedAt":null,"editor":null}}}}"#.to_vec(),
+            "IssueText",
+            text_of(&serde_json::json!({"data": {"repository": {"issue":
+                {"lastEditedAt": null, "editor": null}}}})),
         );
     let b = reads_issue::blueprint(&mut never, "7", &depth).expect("the blueprint");
     assert!(b.edited.is_none() && b.editor.is_none());
@@ -1155,11 +1245,14 @@ fn comments_of_another_issue_are_inconsistent_and_read_twice() {
 fn a_ticket_at_depth_cut_is_the_issue_and_what_stands_beside_it() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", recorded("issue-first-20.json"));
+        .with(
+            "IssueFirstCounted",
+            recorded("../counted/reads_issue/issue-first-20.json"),
+        );
     let key = wit::TicketKey::Number("20".to_string());
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let t = reads_issue::ticket(&mut host, &key, &depth, None).expect("the ticket");
-    assert_eq!(host.operations(), vec!["issues.get", "IssueFirst"]);
+    assert_eq!(host.operations(), vec!["issues.get", "IssueFirstCounted"]);
     assert_eq!(host.asked[0].1, number("20"));
     // A read of one ticket gives its text whole at the cut depth too.
     let site: serde_json::Value = serde_json::from_slice(&recorded("issues-get-20.json")).unwrap();
@@ -1227,11 +1320,11 @@ fn a_ticket_at_depth_cut_is_the_issue_and_what_stands_beside_it() {
 
 #[test]
 fn a_tickets_marks_hold_the_ids_the_answer_gives() {
-    let mut first = json("issue-first-20.json");
+    let mut first = json("../counted/reads_issue/issue-first-20.json");
     first["data"]["repository"]["issue"]["number"] = 7.into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", first.to_string().into_bytes());
+        .with("IssueFirstCounted", first.to_string().into_bytes());
     let key = wit::TicketKey::Number("7".to_string());
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let t = reads_issue::ticket(&mut host, &key, &depth, None).expect("the ticket");
@@ -1271,29 +1364,29 @@ fn a_ticket_with_a_window_of_history_is_refused_before_any_request() {
 fn a_ticket_beside_another_issue_is_inconsistent_and_a_cut_list_is_cut() {
     let key = wit::TicketKey::Number("20".to_string());
     let cut = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
-    let mut other = json("issue-first-20.json");
+    let mut other = json("../counted/reads_issue/issue-first-20.json");
     other["data"]["repository"]["issue"]["number"] = 21.into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", other.to_string().into_bytes());
+        .with("IssueFirstCounted", other.to_string().into_bytes());
     inconsistent(reads_issue::ticket(&mut host, &key, &cut, None));
 
-    let mut more = json("issue-first-20.json");
+    let mut more = json("../counted/reads_issue/issue-first-20.json");
     more["data"]["repository"]["issue"]["mentions"]["pageInfo"]["hasNextPage"] = true.into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", more.to_string().into_bytes());
+        .with("IssueFirstCounted", more.to_string().into_bytes());
     assert_eq!(
         reads_issue::ticket(&mut host, &key, &cut, None).err(),
         Some(Outcome::Unread(Unread::Cut))
     );
 
     for (total, word) in [(9, Unread::Cut), (3, Unread::Inconsistent)] {
-        let mut counted = json("issue-first-20.json");
+        let mut counted = json("../counted/reads_issue/issue-first-20.json");
         counted["data"]["repository"]["issue"]["mentions"]["totalCount"] = total.into();
         let mut host = Fake::default()
             .with("issues.get", recorded("issues-get-20.json"))
-            .with("IssueFirst", counted.to_string().into_bytes());
+            .with("IssueFirstCounted", counted.to_string().into_bytes());
         assert_eq!(
             reads_issue::ticket(&mut host, &key, &cut, None).err(),
             Some(Outcome::Unread(word)),
@@ -1304,20 +1397,20 @@ fn a_ticket_beside_another_issue_is_inconsistent_and_a_cut_list_is_cut() {
     let none = br#"{"data":{"repository":{"databaseId":7001,"issue":null}},"errors":[{"type":"NOT_FOUND","path":["repository","issue"],"message":"no issue"}]}"#;
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", none.to_vec());
+        .with("IssueFirstCounted", none.to_vec());
     assert_eq!(
         reads_issue::ticket(&mut host, &key, &cut, None).err(),
         Some(Outcome::NotFound)
     );
 
-    let mut no_parent = json("issue-first-20.json");
+    let mut no_parent = json("../counted/reads_issue/issue-first-20.json");
     no_parent["data"]["repository"]["issue"]
         .as_object_mut()
         .expect("an object")
         .remove("parent");
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", no_parent.to_string().into_bytes());
+        .with("IssueFirstCounted", no_parent.to_string().into_bytes());
     malformed(reads_issue::ticket(&mut host, &key, &cut, None));
 }
 
@@ -1464,6 +1557,63 @@ fn comments_by_id_reads_each_comment_by_its_rest_number() {
     let page = serde_json::to_vec(&vec![question_comment()]).expect("JSON");
     let on_page = github_adapter::reads_rest::issue_comments(7, &[], &page).expect("the page");
     assert_eq!(format!("{:?}", on_page.comments[0]), format!("{comment:?}"));
+}
+
+/// One comment read four ways, by its number, on the page of a blueprint, in
+/// the list of a ticket's comments and among a ticket's newest, names its
+/// writer by one login and one kind: an App by its bare name, however the
+/// site spells it, and a person as the site names them.
+#[test]
+fn every_read_of_a_comment_spells_its_writer_one_way() {
+    let writers = [
+        ("Tehas-Factory[bot]", "Bot", "tehas-factory"),
+        ("tehas-factory", "Bot", "tehas-factory"),
+        ("Octo-Dev", "User", "octo-dev"),
+        ("robot", "User", "robot"),
+    ];
+    for (login, kind, want) in writers {
+        let mut row = question_comment();
+        row["user"] = serde_json::json!({"login": login, "id": 42, "type": kind});
+        let page = serde_json::to_vec(&vec![row.clone()]).expect("JSON");
+        let actor = serde_json::json!({"__typename": kind, "login": login, "databaseId": 42});
+        let node = serde_json::json!({
+            "databaseId": 2501230002u64, "body": row["body"], "createdAt": row["created_at"],
+            "lastEditedAt": row["created_at"], "author": actor, "editor": actor,
+        });
+        let newest = serde_json::json!({"data": {"repository": {"issue": {"number": 7, "comments": {
+            "totalCount": 1, "nodes": [node],
+            "pageInfo": {"hasPreviousPage": false, "startCursor": null}}}}}});
+        let newest = newest.to_string().into_bytes();
+
+        let mut host =
+            Fake::default().with("comments.get", serde_json::to_vec(&row).expect("JSON"));
+        let mut by_id = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
+        let by_id = by_id.remove(0).1.expect("the comment by its number");
+        let on_page = github_adapter::reads_rest::issue_comments(7, &[], &page).expect("the page");
+        let listed = github_adapter::reads_rest::comments(&[], &page).expect("the list");
+        let newest =
+            github_adapter::reads_open_work::notes_page(&newest, 7, "https://github.com/a/b")
+                .expect("the newest");
+        let ways = [
+            ("by its number", by_id.author),
+            ("on the page", on_page.comments[0].author.clone()),
+            ("in the list", listed.items[0].author.clone()),
+            ("among the newest", newest.items[0].author.clone()),
+            ("as the editor", newest.items[0].editor.clone()),
+        ];
+        let kind = match kind {
+            "Bot" => wit_out::AccountKind::Bot,
+            _ => wit_out::AccountKind::Person,
+        };
+        for (way, account) in ways {
+            let account = account.expect("a writer");
+            assert_eq!(
+                (account.login.as_str(), account.kind),
+                (want, kind),
+                "{login} {way}"
+            );
+        }
+    }
 }
 
 fn recorded_question() -> Vec<u8> {
@@ -3546,7 +3696,7 @@ fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
 /// The one question's answer of issue `n`, holding nothing beside it.
 fn beside_body(n: u64) -> Vec<u8> {
     format!(
-        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":{n},"parent":null,"closes":{{"nodes":[]}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}}}}}}}}}}"#
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":{n},"parent":null,"closes":{{"nodes":[]}},"issueDependenciesSummary":{{"blockedBy":0}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssuesSummary":{{"total":0,"completed":0}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}}}}}}}}}}"#
     )
     .into_bytes()
 }
@@ -3554,7 +3704,7 @@ fn beside_body(n: u64) -> Vec<u8> {
 /// The work item judges the issue's 404 as the ticket does, answers
 /// none of what the queue page does not read, and holds the question's
 /// answer to the number asked: a repository the site holds not is
-/// `Forbidden` with the read refused; an `IssueFirst` of another number
+/// `Forbidden` with the read refused; an `IssueFirstCounted` of another number
 /// is `Unread(Inconsistent)`; a pull request is `NotFound`; a key that
 /// is no number refuses with no request.
 #[test]
@@ -3580,13 +3730,13 @@ fn a_work_item_judges_absence_holds_nothing_more_and_keeps_its_number() {
 
     let mut fake = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", beside_body(21));
+        .with("IssueFirstCounted", beside_body(21));
     assert_eq!(
         reads_issue::work_item(&mut fake, &key).unwrap_err(),
         Outcome::Unread(Unread::Inconsistent),
         "the question answered another issue"
     );
-    assert_eq!(fake.operations(), ["issues.get", "IssueFirst"]);
+    assert_eq!(fake.operations(), ["issues.get", "IssueFirstCounted"]);
 
     let mut fake = Fake::default().with("issues.get", recorded("issues-get-30-pull.json"));
     assert_eq!(
@@ -3627,7 +3777,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", beside_body(7));
+        .with("IssueFirstCounted", beside_body(7));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("7".to_string()),
@@ -3642,7 +3792,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
     );
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", beside_body(20));
+        .with("IssueFirstCounted", beside_body(20));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("20".to_string()),
@@ -3662,7 +3812,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
         .remove("author_association");
     let mut host = Fake::default()
         .with("issues.get", silent.to_string().into_bytes())
-        .with("IssueFirst", beside_body(20));
+        .with("IssueFirstCounted", beside_body(20));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("20".to_string()),
@@ -3679,7 +3829,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
     odd["author_association"] = "SURPRISED".into();
     let mut host = Fake::default()
         .with("issues.get", odd.to_string().into_bytes())
-        .with("IssueFirst", beside_body(20));
+        .with("IssueFirstCounted", beside_body(20));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("20".to_string()),
@@ -3700,7 +3850,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
 fn the_work_item_digest_carries_the_authors_standing() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", beside_body(7));
+        .with("IssueFirstCounted", beside_body(7));
     let item = reads_issue::work_item(&mut host, &wit::TicketKey::Number("7".to_string()))
         .expect("the item");
     assert_eq!(

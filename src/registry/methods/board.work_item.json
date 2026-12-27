@@ -6,13 +6,17 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "IssueFirst",
-      "BodyEdit",
+      "IssueFirstCounted",
+      "IssueText",
       "repos.get",
       "IssueEventsLast",
       "IssuesWithClosers",
       "OneTicketClosers",
       "OneTicketNotes",
+      "IssueEventsLastMoved",
+      "OpenPulls",
+      "TicketClosers",
+      "PullByNumber",
       "ChangeCloses"
     ]
   },
@@ -30,13 +34,13 @@
     {
       "port": "board",
       "method": "work-item-beside",
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "order": 680
     },
     {
       "port": "board",
       "method": "work-item-edit",
-      "operation": "BodyEdit",
+      "operation": "IssueText",
       "order": 690
     },
     {
@@ -62,6 +66,22 @@
       "method": "work-item-every-closer",
       "operation": "OneTicketClosers",
       "order": 721
+    },
+    {
+      "port": "board",
+      "method": "work-item-events-moved",
+      "operation": "IssueEventsLastMoved",
+      "order": 711
+    },
+    {
+      "port": "board",
+      "method": "ticket-closers",
+      "operation": "TicketClosers",
+      "order": 725,
+      "comment": [
+        "Every change of one ticket, a page after the other, where the open",
+        "changes of the project do not say which ones the page left out."
+      ]
     }
   ]
 }

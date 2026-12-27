@@ -1,5 +1,6 @@
 use super::tests::{
-    answered, answering, behind, full_text, part, question, refused, sent, served_of, through,
+    answered, answering, behind, full_text, name_the_project, part, question, refused, sent,
+    served_of, through,
 };
 use super::*;
 use crate::transport::{Answer, Error};
@@ -21,7 +22,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
         ("tickets", "notes", "tickets.notes"),
         // The delta read, on the issues document of the three deltas.
-        ("tickets", "delta", "DeltaIssues"),
+        ("tickets", "delta", "DeltaIssuesCounted"),
         // The ticket realm: the history, the edits, the links, the
         // lists, the vocabulary, the search and the closers. The
         // window last of the history walks the last document under
@@ -29,8 +30,11 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // the page the issue's count gives.
         ("tickets", "history", "IssueEvents"),
         ("tickets", "history-last", "IssueEventsLast"),
-        ("tickets", "blockers", "IssueBlockers"),
-        ("tickets", "parts", "IssueParts"),
+        // The two that select a ticket's move into the project too.
+        ("tickets", "history-moved", "IssueEventsMoved"),
+        ("tickets", "history-last-moved", "IssueEventsLastMoved"),
+        ("tickets", "blockers", "IssueBlockersCounted"),
+        ("tickets", "parts", "IssuePartsCounted"),
         ("tickets", "recent", "SearchIssues"),
         // The walked pages the recent read rides, registered beside the
         // one page it starts on.
@@ -42,12 +46,17 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "closed-since-marked", "ClosedSinceMarked"),
         ("tickets", "kinds", "IssueTypes"),
         ("tickets", "marks", "LabelsWithIds"),
+        ("tickets", "label-names", "LabelsWithIds"),
+        ("tickets", "parts-since", "PartsSince"),
         ("tickets", "list", "IssueList"),
         ("tickets", "list-marked", "IssueListMarked"),
         ("tickets", "count", "SearchCount"),
         ("tickets", "several-with-closers", "IssuesWithClosers"),
-        // The links of a change past the page its list gave.
+        // The links of a change past the page its list gave, and the
+        // changes of a ticket that its page did not give.
         ("tickets", "change-links", "ChangeCloses"),
+        ("tickets", "open-pulls", "OpenPulls"),
+        ("tickets", "ticket-closers", "TicketClosers"),
         ("tickets", "several", "IssuesWithClosers"),
         // What a number names, and what each of several numbers
         // names, the one aliased question of the shared number space.
@@ -55,12 +64,13 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "what-are", "Items"),
         ("tickets", "ticket", "issues.get"),
         ("tickets", "notes-last", "issues.get"),
-        ("tickets", "ticket-beside", "IssueFirst"),
+        ("tickets", "ticket-beside", "IssueFirstCounted"),
+        ("tickets", "delta-page", "DeltaIssuesPageCounted"),
         // The one pages answer beside the digest: the beside and the
         // first history page, whole and last, the walk carrying the
         // mark on the walked document.
-        ("tickets", "ticket-pages-whole", "IssueFirstWhole"),
-        ("tickets", "ticket-pages-last", "IssueFirstLast"),
+        ("tickets", "ticket-pages-whole", "IssueFirstWholeCounted"),
+        ("tickets", "ticket-pages-last", "IssueFirstLastCounted"),
         ("tickets", "ticket-seen", "repos.get"),
         // The targets, and the change whole and its three lists.
         ("tickets", "targets", "tickets.targets"),
@@ -81,7 +91,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // The edited marker of the marked search, vouched by the
         // editor the two documents name and the standing of an
         // account that is not ours (tehas-app/tehas-plugin-github#196).
-        ("tickets", "find-marked-edit", "BodyEdit"),
+        ("tickets", "find-marked-edit", "IssueText"),
         // The edits of one note: the single comment read the method
         // rides, and the by-number document the walk turns page by
         // page until the comment's database id answers it.
@@ -554,15 +564,18 @@ fn marked_person(login: &str, id: u64) -> serde_json::Value {
     json!({"__typename": "User", "login": login, "databaseId": id})
 }
 
-/// The answer of the body document for the hit: the body moved at its
-/// time when `moved` and the account `editor` moved it, or nothing
-/// moved when the body never did, the two words the site gives
-/// together or not at all.
+/// The answer of the text document for the hit, the marker in its body:
+/// the body moved at its time when `moved` and the account `editor` moved
+/// it, or nothing moved when the body never did, the two words the site
+/// gives together or not at all.
 fn body_moved(moved: bool, editor: Option<serde_json::Value>) -> Vec<u8> {
     json!({
         "data": {
             "repository": {
                 "issue": {
+                    "number": 7,
+                    "title": "Issue 7",
+                    "body": MARKED_WORDS,
                     "lastEditedAt": if moved {
                         serde_json::json!("2026-11-20T00:05:00Z")
                     } else {
@@ -575,6 +588,15 @@ fn body_moved(moved: bool, editor: Option<serde_json::Value>) -> Vec<u8> {
     })
     .to_string()
     .into_bytes()
+}
+
+/// Note 900 in the by-number document, last edited by `editor` to the text
+/// its page gives.
+fn moved_note(editor: serde_json::Value) -> serde_json::Value {
+    let at = "2026-11-20T00:20:00Z";
+    let version = json!({"editedAt": at, "deletedAt": null, "diff": MARKED_WORDS,
+        "editor": editor});
+    note_node(900, Some(at), Some(editor), vec![version])
 }
 
 /// The standing the permission read answers for the account `id`: the
@@ -628,7 +650,7 @@ fn find_marked_serves_a_body_marker_whose_body_the_answer_says_never_moved() {
         serde_json::from_slice(asked[2].body.as_ref().expect("a persisted body")).expect("reads");
     assert_eq!(
         body,
-        json!({"operation": "BodyEdit", "variables": {"number": "7"}}),
+        json!({"operation": "IssueText", "variables": {"number": "7"}}),
         "the body document carries the hit's own number alone"
     );
     let got = got.expect("the unmoved body marks");
@@ -760,16 +782,11 @@ fn find_marked_serves_a_note_marker_that_our_own_account_edited() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(json!({
-                            "__typename": "Bot",
-                            "login": "Tehas-Factory[bot]",
-                            "databaseId": 42
-                        })),
-                        vec![],
-                    )],
+                    vec![moved_note(json!({
+                        "__typename": "Bot",
+                        "login": "Tehas-Factory[bot]",
+                        "databaseId": 42
+                    }))],
                     false,
                     None,
                 ),
@@ -806,12 +823,7 @@ fn find_marked_serves_a_note_marker_a_triage_account_edited() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(marked_person("octo-tri", 999)),
-                        vec![],
-                    )],
+                    vec![moved_note(marked_person("octo-tri", 999))],
                     false,
                     None,
                 ),
@@ -851,12 +863,7 @@ fn find_marked_leaves_a_note_marker_a_stranger_edited_and_goes_on() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(marked_person("octo-stranger", 888)),
-                        vec![],
-                    )],
+                    vec![moved_note(marked_person("octo-stranger", 888))],
                     false,
                     None,
                 ),
@@ -985,11 +992,8 @@ fn find_marked_refuses_the_whole_call_on_a_note_editor_of_no_id() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(json!({"__typename": "User", "login": "octo-nameless"})),
-                        vec![],
+                    vec![moved_note(
+                        json!({"__typename": "User", "login": "octo-nameless"}),
                     )],
                     false,
                     None,
@@ -1084,20 +1088,7 @@ fn find_marked_counts_a_foreign_bot_that_edited_body_and_note() {
                 &[],
                 &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
             ),
-            answered(
-                200,
-                &[],
-                &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(bot()),
-                        vec![],
-                    )],
-                    false,
-                    None,
-                ),
-            ),
+            answered(200, &[], &edits_body(vec![moved_note(bot())], false, None)),
         ],
         || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
@@ -1135,11 +1126,7 @@ fn find_marked_judges_the_edit_without_an_editor_only_on_its_own_note() {
             answered(
                 200,
                 &[],
-                &edits_body(
-                    vec![note_node(900, Some("2026-11-20T00:20:00Z"), None, vec![])],
-                    false,
-                    None,
-                ),
+                &edits_body(vec![moved_note(json!(null))], false, None),
             ),
         ],
         || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
@@ -1174,12 +1161,7 @@ fn find_marked_judges_the_edit_without_an_editor_only_on_its_own_note() {
                 &edits_body(
                     vec![
                         note_node(901, Some("2026-11-20T00:15:00Z"), None, vec![]),
-                        note_node(
-                            900,
-                            Some("2026-11-20T00:20:00Z"),
-                            Some(marked_person("octo-tri", 999)),
-                            vec![],
-                        ),
+                        moved_note(marked_person("octo-tri", 999)),
                     ],
                     false,
                     None,
@@ -1435,16 +1417,11 @@ fn find_marked_vouches_our_note_found_on_the_second_page_of_edits() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(json!({
-                            "__typename": "Bot",
-                            "login": "Tehas-Factory[bot]",
-                            "databaseId": 42
-                        })),
-                        vec![],
-                    )],
+                    vec![moved_note(json!({
+                        "__typename": "Bot",
+                        "login": "Tehas-Factory[bot]",
+                        "databaseId": 42
+                    }))],
                     false,
                     None,
                 ),
@@ -1498,12 +1475,7 @@ fn find_marked_asks_one_standing_for_an_account_that_edits_body_and_note() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(marked_person("octo-maint", 777)),
-                        vec![],
-                    )],
+                    vec![moved_note(marked_person("octo-maint", 777))],
                     false,
                     None,
                 ),
@@ -1808,6 +1780,12 @@ fn note_version(at: &str, who: &str) -> serde_json::Value {
         "diff": format!("Text as of {at}"),
         "editor": {"__typename": "User", "login": who, "databaseId": 77},
     })
+}
+
+/// The version that wrote the words [`note_answer`] gives, by [`note_editor`].
+fn own_version(at: &str) -> serde_json::Value {
+    json!({"editedAt": at, "deletedAt": null, "diff": "Edited after thinking.",
+        "editor": note_editor()})
 }
 
 /// One node of the by-number document: the comment `id`, last edited
@@ -2311,7 +2289,7 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
                         NOTE,
                         Some("2026-11-20T11:30:00Z"),
                         Some(note_editor()),
-                        vec![note_version("2026-11-20T11:30:00Z", "Tehas-Bot[bot]")],
+                        vec![own_version("2026-11-20T11:30:00Z")],
                     )],
                     false,
                     None,
@@ -2522,7 +2500,7 @@ fn the_history_last_window_stands_behind_its_own_gate() {
 #[test]
 fn the_ticket_with_a_window_of_history_stands_behind_its_own_gate() {
     let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../tests/recorded/reads_issue/issue-first-20.json"
+        "../../tests/recorded/counted/reads_issue/issue-first-20.json"
     ))
     .expect("the recording reads");
     let node = |id: &str, at: &str| walked_node("ReopenedEvent", id, at, json!({}));
@@ -2753,7 +2731,7 @@ fn the_notes_last_window_of_zero_asks_reads_no_page() {
 #[test]
 fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
     let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../tests/recorded/reads_issue/issue-first-20.json"
+        "../../tests/recorded/counted/reads_issue/issue-first-20.json"
     ))
     .expect("the recording reads");
     first["data"]["repository"]["issue"]["events"] = json!({
@@ -2798,7 +2776,7 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
             .expect("the body reads");
     assert_eq!(
         question,
-        json!({"operation": "IssueFirstLast", "variables": {}}),
+        json!({"operation": "IssueFirstLastCounted", "variables": {}}),
         "the last window asks the back document with no word of its own"
     );
     let on: serde_json::Value =
@@ -2844,7 +2822,7 @@ fn the_ticket_with_the_whole_window_reads_its_history_to_the_end() {
         })
     };
     let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../tests/recorded/reads_issue/issue-first-20.json"
+        "../../tests/recorded/counted/reads_issue/issue-first-20.json"
     ))
     .expect("the recording reads");
     first["data"]["repository"]["issue"]["events"] =
@@ -3223,7 +3201,7 @@ fn page_refuses_a_filter_its_page_cannot_say() {
 #[test]
 fn a_part_has_its_title_and_a_held_mark_its_time() {
     let parts_body = json!({
-        "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssues": {
+        "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssuesSummary": {"total": 2, "completed": 1}, "subIssues": {
             "totalCount": 2, "pageInfo": {"hasNextPage": false}, "nodes": [
                 {"number": 21, "state": "OPEN", "title": "a part",
                  "url": "https://github.com/acme/widget/issues/21",
@@ -3278,10 +3256,11 @@ fn a_part_has_its_title_and_a_held_mark_its_time() {
 /// With no naming the delta answers the ports' `Refused(Unsupported)`
 /// before any ask: a pass reads for the named project, and the copy
 /// asks nothing of a site whose project it does not know. The realm
-/// keeps the thirty nine served reads its table names, the delta read
+/// keeps the forty six served reads its table names, the delta read
 /// among them since the three deltas landed, the account read the filed
 /// read joins, the two marked twins the walked reads ride, the
-/// smaller page of the note edits, and the links of a change.
+/// smaller page of the note edits, the smaller page of the delta, the two
+/// reads of the changes a page did not give, and the links of a change.
 #[test]
 fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
@@ -3289,7 +3268,7 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     assert!(asked.is_empty(), "a refused read asks no host");
     assert_eq!(
         served_of("tickets").len(),
-        39,
+        46,
         "the reads the realm keeps, the delta joined, the account joined and none left"
     );
 }
@@ -3300,15 +3279,6 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
 /// cursor marks them by.
 const DELTA_S0: &str = "2026-01-01T00:00:00Z";
 const DELTA_S1: &str = "2026-01-01T01:00:00Z";
-
-/// The naming every delta law stands on: the read answers for the
-/// project the host has named and no other.
-fn name_the_project() {
-    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
-        owner: "acme".to_string(),
-        name: "widget".to_string(),
-    });
-}
 
 /// One page of the deltas' issues question, its next cursor beside it.
 /// The document selects the project's id, so the page carries it.
@@ -3335,7 +3305,7 @@ fn delta_issue_node(
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
         "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
-        "subIssues": {"totalCount": 0, "nodes": [],
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "nodes": [],
             "pageInfo": {"hasNextPage": false, "endCursor": null}}})
 }
 
@@ -3397,7 +3367,7 @@ fn the_ticket_delta_reads_its_issues_and_carries_the_cursor() {
         asked[0]
             .body
             .as_deref()
-            .is_some_and(|b| b.windows(11).any(|w| w == b"DeltaIssues")),
+            .is_some_and(|b| b.windows(18).any(|w| w == b"DeltaIssuesCounted")),
         "the body names the persisted document, {:?}",
         asked[0].body
     );
@@ -3648,6 +3618,7 @@ fn part_listed(no: u64) -> serde_json::Value {
 fn parts_body(total: u64, items: &[u64], more: bool, mark: Option<&str>) -> Vec<u8> {
     json!({ "data": { "repository": { "databaseId": 1, "issue": {
         "number": 7,
+        "subIssuesSummary": {"total": total, "completed": 0},
         "subIssues": {
             "totalCount": total,
             "pageInfo": {
@@ -3715,7 +3686,7 @@ fn the_parts_walk_answers_a_world_beyond_one_page_whole() {
             assert!(outbound.args.is_empty() && outbound.query.is_empty());
             let body =
                 String::from_utf8(outbound.body.clone().expect("a persisted body")).expect("utf-8");
-            assert!(body.contains("IssueParts"), "{body}");
+            assert!(body.contains("IssuePartsCounted"), "{body}");
             if i == 0 {
                 assert!(
                     body.contains("\"variables\":{}"),
@@ -3857,7 +3828,10 @@ fn histories_site(
                         let at = format!("2026-11-20T{:02}:{:02}:00Z", 23 - n / 60, 59 - n % 60);
                         let mut version = note_version(&at, "octo-dev");
                         version["diff"] = full_text().into();
-                        version
+                        match n {
+                            0 => own_version(&at),
+                            _ => version,
+                        }
                     })
                     .collect();
                 let mut node =
@@ -3956,7 +3930,9 @@ fn a_note_with_too_long_a_history_is_cut_and_the_note_beside_it_answers() {
                 let got = got.expect("the whole history");
                 assert_eq!(got.len(), held);
                 let text = full_text();
-                assert!(got.iter().all(|edit| edit.after == text));
+                let (newest, older) = got.split_last().expect("a version");
+                assert!(older.iter().all(|edit| edit.after == text));
+                assert_eq!(newest.after, "Edited after thinking.");
                 assert!(got.windows(2).all(|pair| pair[0].at < pair[1].at));
                 assert!(Tickets::take_reports(&handle).is_empty());
             }

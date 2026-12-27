@@ -135,6 +135,13 @@ Leave **Workflows** at "No access" on purpose: with it off, no cycle can
 push a change to `.github/workflows/`. No organisation or account
 permissions, and subscribe to no events.
 
+The host asks GitHub for each token with a part of these permissions, and
+the plugin's manifest names each part as a grant. One of them,
+`cycle-lend`, is for the host's own calls for a cycle, such as reading its
+checks: Contents and Pull requests write, and Actions, Checks, Issues and
+Commit statuses read. All six lie within the table above, so the App
+needs no permission more for it. No container is given its token.
+
 Create the App. On its **General** page note the **App ID**, and under
 **Private keys** generate one: a `.pem` file downloads. Keep it secret;
 it is the App's only credential. Install the App (**Install App**, then
@@ -204,6 +211,13 @@ WARN: the code host refused to say the checks of main; the factory's account may
 The address in the line is the factory's own page, which says the same as
 this section. The check is then unreadable, never passed: the poll also says
 `the check <name> on main could not be read: cycles start`.
+
+The runs a cycle asks for, a branch's newest run and one run by its
+number, need **Actions** "Read-only" too, and **Contents**, which tells a
+branch from a tag. Without them the read is refused, never an empty list.
+A branch's newest run is not a verdict on the branch: an outsider's
+comment can start a run of the default branch. A decision names the
+workflow and compares the run's commit with the branch's tip.
 
 To add the permission to an App made before:
 

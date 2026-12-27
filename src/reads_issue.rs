@@ -26,7 +26,8 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_graphql;
 use crate::reads_rest;
-use crate::routes::{self, Call};
+use crate::routes::{self, no_words, Call};
+use crate::web_words::Instance;
 
 /// The repository's rest read.
 pub const REPOS_GET: &str = "repos.get";
@@ -37,11 +38,11 @@ pub const ISSUES_GET: &str = "issues.get";
 /// A page of the issue's comments, the rest read the notes read serves.
 pub const NOTES: &str = "tickets.notes";
 
-/// The body's last edit, one persisted question.
-pub const BODY_EDIT: &str = "BodyEdit";
+/// An issue's text and its last edit, one persisted question.
+pub const ISSUE_TEXT: &str = "IssueText";
 
 /// What stands beside a ticket, one persisted question.
-pub const ISSUE_FIRST: &str = "IssueFirst";
+pub const ISSUE_FIRST: &str = "IssueFirstCounted";
 
 /// The read of one comment by its REST number.
 pub const COMMENT_GET: &str = "comments.get";
@@ -110,19 +111,6 @@ fn issue_call(number: u64, query: Vec<(String, String)>) -> Call {
     }
 }
 
-/// The words of a persisted question: none. The host fills every
-/// variable of a persisted operation, the owner and the name from the
-/// instance and the number from the port call in flight.
-fn question() -> Call {
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
 /// The words of a persisted question that names its change: the number
 /// stands as the component's own word, and past the first page the mark
 /// the page before gave stands beside it, the two words the board
@@ -166,7 +154,7 @@ fn ticket_number(key: &wit_site::TicketKey) -> Result<u64, Outcome> {
 /// The facts read: the repository's rest read, every field the world's
 /// record names read from it. See [`read_facts`].
 pub fn facts<A: Ask>(host: &mut A) -> Result<wit_site::Facts, Outcome> {
-    let answer = host.ask(REPOS_GET, question())?;
+    let answer = host.ask(REPOS_GET, no_words())?;
     read_facts(&answer.body).map_err(unread)
 }
 
@@ -237,7 +225,7 @@ fn repository_of(v: &Value) -> Option<Repository<'_>> {
 /// and git authenticates a push through the credential its host gives it,
 /// as the factory's remote does (`port/code_host/remote.rs`).
 pub fn remote<A: Ask>(host: &mut A, _access: wit_site::Access) -> Result<String, Outcome> {
-    let answer = host.ask(REPOS_GET, question())?;
+    let answer = host.ask(REPOS_GET, no_words())?;
     read_remote(&answer.body)
 }
 
@@ -275,6 +263,55 @@ pub fn read_remote(body: &[u8]) -> Result<String, Outcome> {
         return Err(unread(Unread::Inconsistent));
     }
     Ok(link.to_string())
+}
+
+/// The merge ways read: the repository's rest read, and the three
+/// settings of it that say how a change may merge. See
+/// [`read_merge_ways`].
+pub fn merge_ways<A: Ask>(
+    host: &mut A,
+    project: &Instance,
+) -> Result<wit_site::MergeWays, Outcome> {
+    let answer = host.ask(REPOS_GET, no_words())?;
+    read_merge_ways(&answer.body, project)
+}
+
+/// The ways the settings of `project` let a change merge, from the
+/// repository's rest read. GitHub leaves `allow_merge_commit`,
+/// `allow_squash_merge` and `allow_rebase_merge` out for an account that
+/// may not see them, so an answer without all three cannot tell, the
+/// ports' `Refused(Unsupported)`, and no missing word is read as a way
+/// turned off. One that stands and is no bool is `Unread(Malformed)`. An
+/// answer whose facts do not read reads as [`read_facts`] says, and one
+/// of another repository than `project` is `Unread(Inconsistent)`.
+pub fn read_merge_ways(body: &[u8], project: &Instance) -> Result<wit_site::MergeWays, Outcome> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| unread(Unread::Malformed))?;
+    let read = repository_of(&v).ok_or(unread(Unread::Malformed))?;
+    let (owner, name) = project.words();
+    if !read.whole
+        || !read
+            .full_name
+            .eq_ignore_ascii_case(&format!("{owner}/{name}"))
+    {
+        return Err(unread(Unread::Inconsistent));
+    }
+    let way = |key: &str| match v.get(key) {
+        None => Ok(None),
+        Some(Value::Bool(on)) => Ok(Some(*on)),
+        Some(_) => Err(unread(Unread::Malformed)),
+    };
+    match (
+        way("allow_merge_commit")?,
+        way("allow_squash_merge")?,
+        way("allow_rebase_merge")?,
+    ) {
+        (Some(merge), Some(squash), Some(rebase)) => Ok(wit_site::MergeWays {
+            merge,
+            squash,
+            rebase,
+        }),
+        _ => Err(Outcome::Refused(Refusal::Unsupported)),
+    }
 }
 
 /// `text` after `prefix`, the prefix's ASCII case folded.
@@ -483,7 +520,7 @@ fn visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
     if why != Outcome::NotFound {
         return why;
     }
-    match host.ask(REPOS_GET, question()) {
+    match host.ask(REPOS_GET, no_words()) {
         Ok(_) => Outcome::NotFound,
         Err(Outcome::NotFound) => Outcome::Forbidden,
         Err(other) => other,
@@ -497,25 +534,29 @@ fn ask_question<A: Ask, V>(
     operation: &str,
     read: fn(&[u8]) -> Result<V, Unread>,
 ) -> Result<V, Outcome> {
-    let answer = host.ask(operation, question())?;
+    let answer = host.ask(operation, no_words())?;
     if reads_graphql::holds_none(&answer.body, reads_graphql::ASKED_ISSUE) {
         return Err(Outcome::NotFound);
     }
     read(&answer.body).map_err(unread)
 }
 
-/// The body's last edit, asked by the component's own number: the
-/// document holds its number as the adapter's word, so a read that
-/// knows the number carries it with the question (the marked search
-/// asks it per hit and carries no call's number beside,
-/// tehas-app/tehas-plugin-github#196). The site's word that it holds
-/// no such issue is `NotFound`, as for every question of one issue.
-pub(crate) fn ask_body_edit<A: Ask>(
+/// The text of issue `number` and its last edit, one question asked by the
+/// component's own number: the document holds its number as the adapter's
+/// word, so a read that knows the number carries it with the question (the
+/// marked search asks it per hit and carries no call's number beside,
+/// tehas-app/tehas-plugin-github#196). The site's word that it holds no
+/// such issue is `NotFound`, as for every question of one issue; an answer
+/// of another number is `Unread(Inconsistent)`.
+///
+/// We take it that GitHub gives the title, the body and the body's last
+/// edit of one moment within one answer; it is not shown.
+pub(crate) fn ask_issue_text<A: Ask>(
     host: &mut A,
     number: u64,
-) -> Result<(Option<i64>, Option<wit_site::Account>), Outcome> {
+) -> Result<reads_graphql::IssueText, Outcome> {
     let answer = host.ask(
-        BODY_EDIT,
+        ISSUE_TEXT,
         Call {
             arguments: Vec::new(),
             query: Vec::new(),
@@ -527,12 +568,39 @@ pub(crate) fn ask_body_edit<A: Ask>(
     if reads_graphql::holds_none(&answer.body, reads_graphql::ASKED_ISSUE) {
         return Err(Outcome::NotFound);
     }
-    reads_graphql::body_edit(&answer.body).map_err(unread)
+    let text = reads_graphql::issue_text(&answer.body).map_err(unread)?;
+    match text.number == number {
+        true => Ok(text),
+        false => Err(unread(Unread::Inconsistent)),
+    }
+}
+
+/// The issue as a read gives it with its last edit, and that edit: when,
+/// and by whom. An issue that did not change since it was opened was never
+/// edited, and is given as it came. One that did takes its title and its
+/// body from the answer that gives the edit ([`ask_issue_text`]), so
+/// whatever is made of the two (text, markers, revision) is of the edit's
+/// moment; where that question has no answer, the read has none.
+fn with_last_edit<A: Ask>(
+    host: &mut A,
+    issue: Issue,
+) -> Result<(Issue, Option<i64>, Option<wit_site::Account>), Outcome> {
+    if !issue.touched() {
+        return Ok((issue, None, None));
+    }
+    let text = ask_issue_text(host, issue.number)?;
+    let issue = Issue {
+        title: text.title,
+        raw: text.raw,
+        body_given: true,
+        ..issue
+    };
+    Ok((issue, text.edited, text.editor))
 }
 
 /// A read made once more when it comes out `Unread(Inconsistent)`: the
 /// issue changed under it (`port/blueprints.rs`, `twice`).
-fn twice<A: Ask, T>(
+pub(crate) fn twice<A: Ask, T>(
     host: &mut A,
     mut read: impl FnMut(&mut A) -> Result<T, Outcome>,
 ) -> Result<T, Outcome> {
@@ -546,7 +614,8 @@ fn twice<A: Ask, T>(
 
 /// The blueprint read, as the factory's (`port/blueprints.rs`,
 /// `blueprint`): the issue's rest read; where the issue changed since it
-/// was opened, the body's last edit (`BodyEdit`), unedited otherwise;
+/// was opened, its text and its last edit in one question (`IssueText`),
+/// unedited otherwise;
 /// then the pages of its comments the depth takes (`tickets.notes`),
 /// none at depth cut of no notes, where `more` is the issue's own count's.
 /// A read of comments that comes out `Unread(Inconsistent)` is made once
@@ -568,10 +637,7 @@ pub fn blueprint<A: Ask>(
     };
     let read = |host: &mut Counted<A>| -> Result<wit_site::Blueprint, Outcome> {
         let issue = ask_issue(host, number)?;
-        let (edited, editor) = match issue.touched() {
-            true => ask_body_edit(host, number)?,
-            false => (None, None),
-        };
+        let (issue, edited, editor) = with_last_edit(host, issue)?;
         let comments = match notes {
             Some(n) => last_comments(host, &issue, n as usize)?,
             None => wit_site::TookComment {
@@ -788,6 +854,11 @@ fn comment_get_call(id: &str) -> Call {
 /// The by-number document that answers who edited a comment
 /// (tehas-app/tehas-plugin-github#133): asked by the issue's own number,
 /// its pages run over the comments' connection from the start.
+///
+/// We take it that GitHub gives a comment's last edit, the account of it and
+/// the versions of its text of one moment within one answer; it is not
+/// shown. If it does not, a stranger's text can be given with a trusted
+/// account as its editor.
 const COMMENT_EDITS: &str = "IssueCommentEdits";
 
 /// The same question with the comments of a page and the versions of each
@@ -840,7 +911,7 @@ impl<A: Ask> Ask for Counted<'_, A> {
 
 /// The words of the by-number edits ask: the issue's number and, past
 /// the first page, the cursor the last page gave.
-fn edits_call(number: u64, cursor: Option<&str>) -> Call {
+pub(crate) fn edits_call(number: u64, cursor: Option<&str>) -> Call {
     let mut variables = vec![("number".to_string(), number.to_string())];
     if let Some(cursor) = cursor {
         variables.push(("cursor".to_string(), cursor.to_string()));
@@ -962,6 +1033,43 @@ struct FillWord {
     suspect: Vec<u64>,
 }
 
+/// What the by-number document says of a comment's last edit, held to the
+/// comment as its page gave it.
+pub(crate) enum LastEdit {
+    /// The comment was never edited: no last edit and no versions.
+    Never,
+    /// The page's words are the ones this account wrote at this time.
+    By(wit_site::Account, wit_site::At),
+    /// The two answers do not agree ([`FillWord`]).
+    Suspect,
+    /// The answer names no editor for the words ([`reads_graphql::Hold`]).
+    Refused,
+}
+
+/// The last edit of the comment of `node`, whose page gave it the stamp
+/// `updated` and the text `raw`.
+pub(crate) fn last_edit(
+    node: &reads_graphql::EditsNode,
+    updated: i64,
+    raw: Option<&str>,
+) -> LastEdit {
+    let Some(at) = node.last_edited else {
+        return match reads_graphql::versions_holds_none(&node.versions) {
+            true => LastEdit::Never,
+            false => LastEdit::Suspect,
+        };
+    };
+    if at > updated {
+        return LastEdit::Suspect;
+    }
+    let editor = node.editor.clone().unwrap_or_else(reads_graphql::ghost);
+    match reads_graphql::newest_holds(&node.versions, at, &editor, raw) {
+        reads_graphql::Hold::Held => LastEdit::By(editor, at),
+        reads_graphql::Hold::Suspect => LastEdit::Suspect,
+        reads_graphql::Hold::Refuse => LastEdit::Refused,
+    }
+}
+
 /// The touched comments of a comment read, answered by the by-number
 /// document. Body and editor come from the two reads and a stranger's
 /// text is never credited to an editor: a last edit later than the
@@ -1016,29 +1124,17 @@ fn comment_edits_fill<A: Ask>(
                 continue;
             };
             if let Some(item) = comments.iter_mut().find(|c| c.id == asked.to_string()) {
-                match (&node.last_edited, &node.editor) {
-                    (None, _) if reads_graphql::versions_holds_none(&node.versions) => {
+                match last_edit(node, updated, item.raw.as_deref()) {
+                    LastEdit::Never => {
                         item.editor = None;
                         item.edited = None;
                     }
-                    (None, _) => word.suspect.push(asked),
-                    (Some(at), _) if *at > updated => word.suspect.push(asked),
-                    (Some(at), editor) => {
-                        let editor = editor.clone().unwrap_or_else(reads_graphql::ghost);
-                        match reads_graphql::newest_holds(
-                            &node.versions,
-                            *at,
-                            &editor,
-                            item.raw.as_deref(),
-                        ) {
-                            reads_graphql::Hold::Held => {
-                                item.editor = Some(editor);
-                                item.edited = Some(*at);
-                            }
-                            reads_graphql::Hold::Suspect => word.suspect.push(asked),
-                            reads_graphql::Hold::Refuse => word.refused.push(asked),
-                        }
+                    LastEdit::By(editor, at) => {
+                        item.editor = Some(editor);
+                        item.edited = Some(at);
                     }
+                    LastEdit::Suspect => word.suspect.push(asked),
+                    LastEdit::Refused => word.refused.push(asked),
                 }
             }
             waiting.retain(|(id, _)| *id != asked);
@@ -1242,7 +1338,7 @@ fn comments_from<A: Ask>(
 
 /// The ticket read, as the factory's (`ticket.rs`, `GitHub::ticket`):
 /// the issue's rest read for its digest, text, assignees and close, and
-/// one question (`IssueFirst`) for what stands beside them: its parent,
+/// one question (`IssueFirstCounted`) for what stands beside them: its parent,
 /// the closer of its newest close, what it waits on, its parts and the
 /// changes that name it, each whole in that one answer.
 ///
@@ -1340,7 +1436,7 @@ fn ticket_of(
 /// The state, marks and labels stand as the one answer gave them, and
 /// what stands beside the ticket stands as the read that holds it gives
 /// it: the rest answer names no parent of an issue, and the question
-/// that asks one (`IssueFirst`) stands beside the ticket reads alone.
+/// that asks one (`IssueFirstCounted`) stands beside the ticket reads alone.
 /// GitHub has no priority: every ticket is `Normal`; the revision is the
 /// sum of the title and the body as GitHub holds them, markers in, and
 /// `updated` is the time it last changed (the factory's `tickets.rs`
@@ -1386,7 +1482,7 @@ fn digest_of(
 /// `edited` and `editor` stand empty, which is what the standing
 /// blueprint read answers for a body never edited; the standing
 /// blueprint and ticket reads ask the edit themselves where the site
-/// says the body was changed ([`ask_body_edit`]). Its comments are asked none, the
+/// says the body was changed ([`ask_issue_text`]). Its comments are asked none, the
 /// site's own count standing in `more`. The digest holds what the one
 /// rest read saw: an issue's parent is no word of that read, so a
 /// closer's digest carries none, asked of no question beyond the one.
@@ -1654,7 +1750,7 @@ fn change_once<A: Ask>(
     // its number from the argument, which the host fills from the call
     // in flight, so this question carries no word, unlike the board's
     // files above, whose number is the component's own to give.
-    let answer = host.ask(CHANGE_EDITS, question())?;
+    let answer = host.ask(CHANGE_EDITS, no_words())?;
     let gives = reads_graphql::change_edits(&answer.body).map_err(unread)?;
     if gives.no != number || gives.head != stamp.head || gives.updated != stamp.updated {
         return Err(unread(Unread::Inconsistent));
@@ -1977,11 +2073,11 @@ fn change_conversation<A: Ask>(
 /// with the repository not asked. The release, where answered, reads as
 /// [`reads_rest::release_one`] reads it.
 pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>, Outcome> {
-    match host.ask(LATEST_RELEASE, question()) {
+    match host.ask(LATEST_RELEASE, no_words()) {
         Ok(answer) => reads_rest::release_one(&answer.headers, &answer.body)
             .map(Some)
             .map_err(unread),
-        Err(Outcome::NotFound) => match host.ask(REPOS_GET, question()) {
+        Err(Outcome::NotFound) => match host.ask(REPOS_GET, no_words()) {
             Ok(_) => Ok(None),
             Err(Outcome::NotFound) => Err(Outcome::NotFound),
             Err(other) => Err(other),
@@ -1995,10 +2091,10 @@ pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>,
 /// The board's work item of one ticket, as the queue page reads each of
 /// its items (`reads_graphql::open_work`) and the ticket read reads the
 /// ticket: the issue's rest read, its 404 judged for absence by the one
-/// repository read ([`visible_or`]); the one question (`IssueFirst`) for
+/// repository read ([`visible_or`]); the one question (`IssueFirstCounted`) for
 /// what stands beside the ticket, its answer held to the number asked;
-/// and where the issue changed since it was opened, the body's last
-/// edit (`BodyEdit`), unedited otherwise. The ask's shape is the export's
+/// and where the issue changed since it was opened, its text and its last
+/// edit in one question (`IssueText`), unedited otherwise. The ask's shape is the export's
 /// to keep ([`crate::adapter_export`]'s guard of the board reads): this
 /// read answers the queue page's own shape, the ticket cut, its notes
 /// empty, one blueprint of the ticket's own number with the issue's
@@ -2022,10 +2118,7 @@ pub fn work_item<A: Ask>(
         return Err(unread(Unread::Inconsistent));
     }
     let beside = beside.map_err(unread)?;
-    let (edited, editor) = match issue.touched() {
-        true => ask_body_edit(host, number)?,
-        false => (None, None),
-    };
+    let (issue, edited, editor) = with_last_edit(host, issue)?;
     let depth = wit_site::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let blueprint = blueprint_of(
         &issue,

@@ -56,6 +56,7 @@ STAND_IN = PREAMBLE + b"stand-in"
 # The world the component implements, the byte copy of the factory's, and
 # the reader BUILD.md pins for reading a component's world back.
 WORLD_WIT = ROOT / "wit" / "adapter.wit"
+BUILD_MD = ROOT / "BUILD.md"
 WASM_TOOLS = "1.264.0"
 
 
@@ -331,16 +332,16 @@ class Imports(unittest.TestCase):
     def test_a_world_import_passes_and_a_wasi_import_does_not(self) -> None:
         printed = (
             "package root:component;\n\nworld root {\n"
-            "  import tehas:adapter/outcome@3.0.0;\n"
-            "  import tehas:adapter/http@3.0.0;\n"
+            "  import tehas:adapter/outcome@3.1.0;\n"
+            "  import tehas:adapter/http@3.1.0;\n"
             "  import wasi:io/streams@0.2.6;\n"
-            "  import tehas:adapter/other@3.0.0;\n"
+            "  import tehas:adapter/other@3.1.0;\n"
             "  import tehas:adapter/http@2.0.0;\n\n"
-            "  export tehas:adapter/site@3.0.0;\n}\n"
+            "  export tehas:adapter/site@3.1.0;\n}\n"
         )
         self.assertEqual(
             imports_outside_the_world(printed),
-            ["wasi:io/streams@0.2.6", "tehas:adapter/other@3.0.0", "tehas:adapter/http@2.0.0"],
+            ["wasi:io/streams@0.2.6", "tehas:adapter/other@3.1.0", "tehas:adapter/http@2.0.0"],
         )
 
 
@@ -377,6 +378,13 @@ class Built(unittest.TestCase):
         ).stdout
         self.assertRegex(printed, r"(?m)^\s*import ", f"{COMPONENT} prints no import")
         self.assertEqual(imports_outside_the_world(printed), [], f"{COMPONENT} imports outside the adapter world")
+        # BUILD.md, The recipe, says what the reader prints: the same names.
+        said = BUILD_MD.read_text(encoding="utf-8")
+        self.assertEqual(
+            sorted(re.findall(r"`((?:import|export) tehas:[^`]+)`", said)),
+            sorted(re.findall(r"^\s*((?:import|export) [^;]+);$", printed, re.MULTILINE)),
+            "BUILD.md, step 4, does not name what the component imports and exports",
+        )
 
     def test_two_packs_of_the_built_tree_agree(self) -> None:
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:

@@ -467,7 +467,7 @@ pub fn read_runs(body: &[u8]) -> Option<Counted<Run>> {
 /// is cancelled, and any other word, or a finished run that names none,
 /// is no known end and never a pass. A status that is not `in_progress`
 /// or `completed` is queued.
-fn run_status(status: &str, conclusion: Option<&str>) -> wit_out::CheckStatus {
+pub(crate) fn run_status(status: &str, conclusion: Option<&str>) -> wit_out::CheckStatus {
     use wit_out::{CheckStatus, Conclusion};
     match status {
         "completed" => CheckStatus::Done(match conclusion {

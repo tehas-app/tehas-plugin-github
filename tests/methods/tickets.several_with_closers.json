@@ -2,10 +2,14 @@
   "name": "tickets.several_with_closers",
   "reads": [
     "IssuesWithClosers",
+    "OpenPulls",
+    "TicketClosers",
     "ChangeCloses"
   ],
   "entry_rows": [
     "tickets.several-with-closers",
+    "tickets.open-pulls",
+    "tickets.ticket-closers",
     "tickets.change-links"
   ]
 }

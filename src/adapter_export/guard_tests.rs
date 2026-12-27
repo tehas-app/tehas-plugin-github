@@ -267,3 +267,19 @@ fn a_sink_full_of_braces_stands_and_the_rest_route_refuses_them() {
         "the same bytes on a route the readers open are refused"
     );
 }
+
+/// The change's read and the change's diff share one path, the diff's
+/// row a sink: the read is still measured, so an answer past the line is
+/// TooLarge before the parse and never opened as a tree.
+#[test]
+fn the_change_read_is_guarded_though_the_diff_shares_its_path() {
+    let braces = vec![b'{'; 12_000_000];
+    let (got, asked) = through(vec![ok(&braces)], || {
+        CodeHost::default().change("7".to_string(), 5)
+    });
+    assert_eq!(asked[0].path, "/repos/{owner}/{repo}/pulls/{number}");
+    assert_eq!(
+        word(got.as_ref().expect_err("the guarded change is refused")),
+        as_unread(Unread::TooLarge),
+    );
+}

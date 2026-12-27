@@ -10,6 +10,14 @@
       "sha"
     ],
     [
+      "branch",
+      "ref"
+    ],
+    [
+      "exclude_pull_requests",
+      "text(4)"
+    ],
+    [
       "per_page",
       "number"
     ],

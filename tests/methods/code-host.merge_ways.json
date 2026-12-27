@@ -1,0 +1,9 @@
+{
+  "name": "code-host.merge_ways",
+  "reads": [
+    "repos.get"
+  ],
+  "entry_rows": [
+    "code_host.merge-ways"
+  ]
+}

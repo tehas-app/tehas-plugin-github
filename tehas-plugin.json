@@ -5,6 +5,7 @@
   "label": "GitHub",
   "kind": "adapter",
   "runtime": "component",
+  "requires": { "tehas": "2.3" },
   "asks": ["http"],
   "origins": {
     "api": {
@@ -51,7 +52,7 @@
     }
   },
   "adapter": {
-    "world": "tehas:adapter@3.0.0",
+    "world": "tehas:adapter@3.1.0",
     "component": "dist/wasm/adapter.wasm",
     "realms": ["code-host", "issues", "tickets"],
     "ports": [
@@ -62,9 +63,11 @@
       "code-host",
       "code-host-writes",
       "identity",
-      "board"
+      "board",
+      "runs"
     ],
     "credential": "github",
+    "settle_seconds": 60,
     "reach": {
       "roots": [
         {
@@ -144,6 +147,14 @@
               "metadata": "read",
               "actions": "read",
               "checks": "read",
+              "statuses": "read"
+            },
+            "cycle-lend": {
+              "contents": "write",
+              "pull_requests": "write",
+              "actions": "read",
+              "checks": "read",
+              "issues": "read",
               "statuses": "read"
             },
             "session": {
@@ -252,6 +263,14 @@
               "metadata": "read",
               "actions": "read",
               "checks": "read",
+              "statuses": "read"
+            },
+            "cycle-lend": {
+              "contents": "write",
+              "pull_requests": "write",
+              "actions": "read",
+              "checks": "read",
+              "issues": "read",
               "statuses": "read"
             },
             "session": {
@@ -637,6 +656,8 @@
           "events",
           "renames",
           "closes",
+          "issueDependenciesSummary",
+          "subIssuesSummary",
           "mentions",
           "files",
           "userContentEdits",

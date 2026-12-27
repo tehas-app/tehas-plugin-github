@@ -2,13 +2,17 @@
   "name": "board.work_item",
   "reads": [
     "issues.get",
-    "IssueFirst",
-    "BodyEdit",
+    "IssueFirstCounted",
+    "IssueText",
     "repos.get",
     "IssueEventsLast",
     "IssuesWithClosers",
     "OneTicketClosers",
     "OneTicketNotes",
+    "IssueEventsLastMoved",
+    "OpenPulls",
+    "TicketClosers",
+    "PullByNumber",
     "ChangeCloses"
   ],
   "entry_rows": [
@@ -19,16 +23,24 @@
     "board.work-item-events",
     "board.work-item-closers",
     "board.work-item-every-closer",
+    "board.work-item-events-moved",
+    "board.open-pulls",
+    "board.ticket-closers",
+    "board.change-alone",
     "board.change-links"
   ],
   "row_reads": [
     "issues.get",
-    "IssueFirst",
-    "BodyEdit",
+    "IssueFirstCounted",
+    "IssueText",
     "repos.get",
     "IssueEventsLast",
     "IssuesWithClosers",
     "OneTicketClosers",
+    "IssueEventsLastMoved",
+    "OpenPulls",
+    "TicketClosers",
+    "PullByNumber",
     "ChangeCloses"
   ]
 }

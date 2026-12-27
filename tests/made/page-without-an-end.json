@@ -1,0 +1,12 @@
+{
+  "made": "by hand, never an answer of GitHub",
+  "follows": "https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#timeouts",
+  "statuses": [
+    502,
+    504
+  ],
+  "headers": [],
+  "body": {
+    "message": "made up: the answer was not finished in time"
+  }
+}

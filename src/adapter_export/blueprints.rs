@@ -1,5 +1,4 @@
 use super::*;
-use crate::reads_rest::issue::Ask;
 
 /// The histories of several bodies, each beside the number asked.
 type Histories = Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>;
@@ -89,8 +88,9 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// nothing of the site (10.2). The reads on it answer through the
     /// funnel, and the gates keep the ports' `Refused(Unsupported)`
     /// over what is not served.
-    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
         Ok(wit_site::Blueprints::new(Blueprints {
+            by: Some(by),
             caller: Some(caller),
             ..Default::default()
         }))
@@ -111,6 +111,11 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// The item's page, as the tickets resource's `link` answers it.
     fn link(&self, what: wit_site::Cite) -> Option<wit_site::WebLink> {
         instance().and_then(|words| crate::web_words::link(&words, &what))
+    }
+
+    /// What this handle's reads do not tell ([`untold`]), with no request.
+    fn untold(&self) -> Vec<wit_site::Untold> {
+        untold(self.by.as_ref())
     }
 
     /// The issue's rest read, its last edit where it changed, and the
@@ -377,15 +382,16 @@ impl wit_site::GuestBlueprints for Blueprints {
         let Some(words) = instance() else {
             return Err(self.recorded("blueprints", Outcome::Refused(Refusal::Unsupported)));
         };
-        let mut asker = IssueAsk {
-            port: "blueprints",
-            caller: self.caller.clone(),
+        let mut host = Worded {
+            words: super::tickets::delta_words,
+            asker: IssueAsk {
+                port: "blueprints",
+                caller: self.caller.clone(),
+            },
         };
-        let mut host = |operation: &str, call: Call| {
-            let (route, call) = super::tickets::delta_words(operation, call);
-            asker.ask(&route, call)
-        };
-        crate::reads_delta::blueprints(&mut host, &words, from.as_deref(), bound)
-            .map_err(|outcome| self.recorded("blueprints", outcome))
+        learning(|learnt| {
+            crate::reads_delta::blueprints(&mut host, learnt, &words, from.as_deref(), bound)
+        })
+        .map_err(|outcome| self.recorded("blueprints", outcome))
     }
 }
