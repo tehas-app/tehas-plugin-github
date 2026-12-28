@@ -2,6 +2,117 @@
 
 ## Unreleased
 
+## v2.1.0 (2026-12-28)
+
+The release of the plugin for tehas 2.3. A factory now knows of a ticket that waits for one its app cannot see, a ticket with many pull requests can be opened, and the reads of what changed keep their place and no longer pass over an item that is touched meanwhile. The plugin also serves the diff of a pull request, the runs of GitHub Actions and a merge with a subject. This release is published only after every Kani proof has passed on its commit. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. This section is whole for a reader who comes from v2.0.3: what is new since then, and every known issue.
+
+### Changes
+
+Coming from v2.1.0-rc.2:
+
+- Only the version, the changelog and two lines of the readme change. The plugin does what v2.1.0-rc.2 does.
+
+Coming from v2.0.3, tickets:
+
+- A ticket that waits for an open one this app cannot see says so to the factory. The one it waits for stands in its list as open, with the name `unknown` in the project `unknown/unknown`: GitHub tells that there is one and not which. One that is closed holds nothing back. An epic with an open part this app cannot see says so in the same way. Tickets that started before may wait now, until the one they wait for is closed or taken off the ticket.
+- A ticket that many pull requests are linked to is read with all of its open ones from the repository, up to ten. Those from forks take the places that are left. Merged and closed pull requests take no place from the open ones. Before, a ticket with more than 20 linked pull requests could not be opened. Such a read asks for the repository's open pull requests once, with up to ten requests, and up to ten more for single ones (tehas-app/tehas-plugin-github#319).
+- Up to ten tickets can be read in one call, each with its events, its pull requests and its notes. One that GitHub does not find or does not show fails alone, and one that does not fit in the answer is told as cut, for itself (tehas-app/tehas-plugin-github#372).
+- The plugin tells since when a ticket is a part of its parent, and who linked it. Where GitHub has no such link, no time is given. The history of a ticket holds its move into the project where the caller asks for that kind (tehas-app/tehas-plugin-github#372).
+- The plugin tells the names of all labels of a project, for display. A name that is empty, longer than 256 characters or holds a control character is counted beside the list, not shown (tehas-app/tehas-plugin-github#372).
+- The search for a ticket by its marker says that there is none only where it read its lists whole and they stood still. Where a note or a ticket left its list meanwhile, it reads once more, and says that it does not know if that happens again. Where it cannot read the notes of a ticket whole, it says that it does not know, but for the marker of a question or a park, which names its own ticket: that one is still found, or told as not there, where the unread ticket is another one.
+
+Coming from v2.0.3, what changed since the last read:
+
+- The reads of changed tickets, blueprints and pull requests keep the place they have reached and end in time for tehas. A read that has more to come says so, and the next one goes on from there (tehas-app/tehas-plugin-github#382).
+- They no longer pass over one that is touched while its list is read. One touched in the last seconds comes with a later read, and until then the read says that more waits (tehas-app/tehas-plugin-github#400, tehas-app/tehas-plugin-github#406, tehas-app/tehas-plugin-github#408).
+- The read of changed pull requests goes on past one that closes more issues than its list gives. It reads the pull requests of the repository first and those from forks after them (tehas-app/tehas-plugin-github#399).
+- A changed ticket's title and text, and who last edited it, come from one answer of GitHub.
+
+Coming from v2.0.3, pull requests, runs and tags:
+
+- A pull request can be merged with a subject for the merge or squash commit, at the commit and into the branch the caller names. One that merges into another branch is a conflict, and nothing is merged. A subject on a rebase is refused, since a rebase makes no commit of its own (tehas-app/tehas-plugin-github#372).
+- The plugin serves the diff of a pull request, as GitHub renders it, and tells which ways of merging a project's settings allow. Where GitHub gives no diff, as for a very large pull request, the call fails: a part is never handed over as the whole (tehas-app/tehas-plugin-github#372).
+- The runs of GitHub Actions are read: the newest runs of the project, by commit, branch or workflow, and one run by its number. The newest run of a branch is no verdict on the branch: decide by a run only with its workflow named, and with its commit compared with the newest commit of the branch (tehas-app/tehas-plugin-github#373).
+- The recent tags come in GitHub's own order, newest first by the date of the commit each names, and the read says when there are more (tehas-app/tehas-plugin-github#346).
+- A change's branch is never the default branch.
+
+Coming from v2.0.3, writes, accounts and limits:
+
+- A write whose answer was lost is told as one that may have been made, not as one that was not. The plugin tells tehas to wait 60 seconds before a write that is not there counts as not made. GitHub names no such time; the number is the plugin's own (tehas-app/tehas-plugin-github#372).
+- A merge whose answer was lost, or cannot be read, counts as done only when GitHub says the pull request was merged at the commit asked. Where another call merged it at that commit a moment before, it counts as done too (tehas-app/tehas-plugin-github#372).
+- When GitHub takes no more questions for a while, the plugin says so, with the time from which GitHub answers again, also for the questions about the App itself, its token and its making. Before, many of these were told as something the App may not do.
+- A sign-in that fails after its code went to GitHub always says that the code may be used up (tehas-app/tehas-plugin-github#369).
+- A comment's writer is given by the number of the account in every read, but for an imported account, whose number the reads of the board do not give. An App has one login in every read of a comment, its bare name without `[bot]`. An edit whose account GitHub no longer names is told as made by `ghost` (tehas-app/tehas-plugin-github#397, tehas-app/tehas-plugin-github#401).
+- The notes of a ticket name an editor only with the text and the time of that editor's edit. Where GitHub's two answers do not agree, also when asked once more, the note is given with the time of its edit and no editor (tehas-app/tehas-plugin-github#401).
+- The plugin tells which parts of its reads a person's own token cannot be given whole, so that an empty field is told as not known and never as none (tehas-app/tehas-plugin-github#372).
+- The plugin asks for one more grant, `cycle-lend`, for the host's own calls for a cycle: contents and pull requests write; actions, checks, issues and commit statuses read. No container is given its token (tehas-app/tehas-plugin-github#371).
+
+Coming from v2.0.3, the plugin itself:
+
+- Code that nothing used is gone, and code that stood there several times stands there once. No question to GitHub and no answer to tehas changes by that.
+- The build guide and the guide of the sources name the reads that the plugin serves today.
+- Each job of a release checks that it works on the tagged commit, and the tag is looked at once more before the package is attested and before the release is made.
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one pins it and checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.3.0-beta.4 or later. An earlier 2.3 does not know its newest stored queries and refuses those reads. tehas 2.2 and earlier refuse its manifest: stay on the v2.0 line there.
+- Behind an industry, a factory takes this version only after the industry has it.
+- Your GitHub App needs no permission that v2.0.3 did not need, when it is set up as `docs/app-setup.md` says. The reads of the runs need **Actions: Read-only**, which stands in that list.
+- 37 stored queries are new since v2.0.3. No stored query of v2.0.3 or of a version since is missing, and none has changed.
+
+### Known issues
+
+Not tried yet:
+
+- The calls that are new since v2.0.3 were tested against recorded and composed answers. The questions for parts, several tickets, labels and runs were also asked once of GitHub itself, by hand.
+- The stored queries whose names end in `Counted` were asked of GitHub with the sign-in of a test app, and each was answered. Three of them were asked there only where GitHub had nothing to list: the two for the issues of a milestone, and the one for the parts of an issue.
+
+Tickets, blueprints and their comments:
+
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#320).
+- A read of recent tickets can miss one, without a word, where a ticket leaves the search between two of its pages (tehas-app/tehas-plugin-github#387).
+- An issue that was moved to another repository is told as unavailable, not as moved (tehas-app/tehas-plugin-github#354).
+- An edit of a ticket, a blueprint or a comment is held to the text the caller read, by a look just before the edit. GitHub has no edit that holds itself to a text. So a change somebody makes in the moment between that look and the edit is replaced, and the plugin reports the edit as made (tehas-app/tehas-plugin-github#377).
+- An edit that also sets again a marker of the item that stands amid its text, where the text goes in slices, is refused as unsupported. A comment edit always carries its text, so setting again such a marker on a comment is refused even when its text does not change (tehas-app/tehas-plugin-github#360).
+- A read of the comments of a blueprint or a pull request in which an edited comment's own history does not agree with the comment is made once more; if the two still disagree, the read is told as inconsistent. Where that history holds no version at the comment's last edit, or only one that is deleted or empty, the read is refused as unsupported.
+- The edit history of a comment edited more than 100 times, or more times than the read asks for, is refused as cut, never read in part. A read of the comment itself still names the account that last edited it.
+- The search for a ticket by its marker refuses while the newest version of one of the factory's own notes is deleted, or where two accounts edited such a note within one second. It works again once the note is edited.
+- A history of an issue or a pull request, or a list, longer than one read of the plugin can take is refused as cut, never read in part; the factory then leaves such an issue out of its poll.
+- A ticket with more than ten open pull requests whose branch is in the repository is told as cut. An open pull request from a fork that finds no place among the ten, or that GitHub's list beside the ticket does not give, is not told. The log then names the ticket, but not where that pull request closes more than fifty issues and the ticket is not among the first fifty that GitHub gives (tehas-app/tehas-plugin-github#319).
+- In a repository with more than a thousand open pull requests, a ticket that more are linked to than its list gives is told as cut. The pages of the tickets themselves count too: behind a queue of two hundred issues it is six hundred open pull requests, and a hundred where ten tickets read in one call are so large that GitHub is asked for each alone (tehas-app/tehas-plugin-github#319).
+- Where several tickets are read in one call and it has made more than eight requests, a ticket with a pull request of the repository that closes more than fifty issues is told as cut, for itself (tehas-app/tehas-plugin-github#372).
+
+What changed since the last read:
+
+- A list of changes keeps its place before a single pull request, ticket or blueprint that GitHub does not deliver, and does not go on past it (tehas-app/tehas-plugin-github#405).
+- A pull request that closes more than five hundred issues or has more than a hundred labels, and one that GitHub counts more linked issues of than it gives, is left out of the read of what changed, also where its branch is in the repository. The log names it by its number, and the comments on it are given (tehas-app/tehas-plugin-github#399).
+- A pull request from a fork whose linked issues GitHub does not give in three askings is left out. Where more than twenty pull requests from forks that close more than fifty issues each wait for a later read, some are left out. Where a read's answers are full because of very long texts, and more than five such pull requests come with each of several reads in a row, some can be left out too; this was shown with a made-up site, not seen at GitHub. The log names each, and one that is left out comes again when it changes (tehas-app/tehas-plugin-github#399).
+- Where GitHub's answers do not say when they were sent, a ticket or blueprint that was given and is touched again in the same second may keep its earlier state until it changes again. It was shown with a made-up site, not seen at GitHub.
+
+Pull requests and tags:
+
+- Draft and ready are not served: the call is refused as unsupported and sends nothing (tehas-app/tehas-plugin-github#413).
+- A merge that is asked to delete the branch too deletes nothing yet: it merges and names the branch as still there. A pull request from a fork, or from the project's default branch, is then refused and not merged (tehas-app/tehas-plugin-github#413).
+- GitHub cannot hold a merge to a branch. A branch that is changed between the look before the merge and the merge itself is not seen (tehas-app/tehas-plugin-github#372).
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000.
+- Recent tags come in the order of the commits they name, not in the order they were made: a tag made later on an older commit comes after one made earlier on a newer commit (tehas-app/tehas-plugin-github#346).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+- This plugin's kit still carries a `gh` (tehas-app/tehas-plugin-github#374). In the containers of cycles and planning turns tehas 2.3 puts its own `tehas-forge` in its place. The kit's `gh` still marks a cycle's pull request as ready, with the token the host gives that container, and still serves a session of `tehas dev`. Where tehas cannot use `tehas-forge`, as when the App lacks read on Actions, Checks or Commit statuses, `tehas status` says why, and a cycle opens its pull request with the kit's `gh` too (tehas-app/tehas-factory#5666).
+
+The App, limits and refusals:
+
+- A GitHub App installed for more than 30 accounts gets no facts at all (tehas-app/tehas-factory#5781, tehas-app/tehas-plugin-github#314).
+- Setup and an update ask GitHub two questions without a sign-in: the one for the App's own account, and the one whether an owner is an organisation. GitHub allows 60 such questions in an hour from one internet address, whoever asks them (tehas-app/tehas-plugin-github#398).
+- A sign-in that meets GitHub's limit while its code is exchanged says that the code may be used up, and says neither that the limit is the cause nor when it ends (tehas-app/tehas-plugin-github#404).
+- Where GitHub names a used-up limit by its words alone, in no header of its answer, a refused request for the App's token is still told as something the App may not do.
+- GitHub's error type of a refusal of a GraphQL answer reaches only the plugin's log, so tehas cannot say it (tehas-app/tehas-factory#5669).
+
+Files:
+
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash, a backslash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- Pictures and attached files of an issue in a private repository are not fetched. Files of a public repository arrive as before (tehas-app/tehas-plugin-github#331, tehas-app/tehas-plugin-github#362).
+
 ## v2.1.0-rc.2 (2026-12-27)
 
 The second release candidate of the plugin for tehas 2.3. It does what v2.1.0-rc.1 does, with code that stood there twice written once. It is published only after every Kani proof has passed on its commit. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. Coming from v2.0.3, read the section of v2.1.0-rc.1 too: it tells what is new since then, and every known issue.
