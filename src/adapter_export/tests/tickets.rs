@@ -446,13 +446,22 @@ fn the_items_read_answers_what_each_number_names() {
     );
     // What names no one number fails the read for every number.
     let failing = [
-        // A node naming another number than the one asked at it.
-        aliased_answer(&[("s0", issue(7)), ("s1", pull(40))], "null"),
         // A node naming no number at all.
         aliased_answer(
             &[
                 ("s0", issue(7)),
                 ("s1", r#"{"__typename":"PullRequest"}"#.to_string()),
+            ],
+            "null",
+        ),
+        // A node whose number does not parse.
+        aliased_answer(
+            &[
+                ("s0", issue(7)),
+                (
+                    "s1",
+                    r#"{"__typename":"PullRequest","number":"bad"}"#.to_string(),
+                ),
             ],
             "null",
         ),

@@ -2612,10 +2612,12 @@ trait Handle {
     /// site's NOT_FOUND vouches for is `NotFound` for its key alone; a
     /// project null that a NOT_FOUND scoped to it vouches for
     /// ([`NO_PROJECT`]) holds no key at all and fails the read
-    /// `NotFound`, as a status 404 or 410 does; an answer that leaves an
-    /// asked key out, names a number not asked, answers a key at another
-    /// alias than the one it was asked at, or holds an alias past the
-    /// keys fails the read, `Unread(Malformed)`. A failed read,
+    /// `NotFound`, as a status 404 or 410 does; a node naming another
+    /// number than the key at its alias is `Unread(Inconsistent)` for
+    /// that key alone, and the other keys keep their answers. A node
+    /// whose number does not parse, an answer that leaves an asked key
+    /// out, or one that holds an alias past the keys fails the read,
+    /// `Unread(Malformed)`. A failed read,
     /// refused or met, is recorded once and is the `Err` the caller
     /// answers: each key's for the reads that answer a list
     /// ([`each_key`]), the read's own for the together read, where a
@@ -2670,12 +2672,18 @@ trait Handle {
                     key.clone(),
                     Err(crate::bindings::outcome_to_world(Outcome::NotFound)),
                 )),
-                (Some(key), Slot::Node(named, value)) => {
-                    if named.parse::<u64>().ok() != Some(numbers[index]) {
-                        return malformed();
+                (Some(key), Slot::Node(named, value)) => match named.parse::<u64>() {
+                    Ok(named) if named == numbers[index] => {
+                        answers.push((key.clone(), entry_answer(value)));
                     }
-                    answers.push((key.clone(), entry_answer(value)));
-                }
+                    Ok(_) => answers.push((
+                        key.clone(),
+                        Err(crate::bindings::outcome_to_world(Outcome::Unread(
+                            Unread::Inconsistent,
+                        ))),
+                    )),
+                    Err(_) => return malformed(),
+                },
                 _ => return malformed(),
             }
         }
