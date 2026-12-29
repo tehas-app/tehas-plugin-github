@@ -1,6 +1,7 @@
 use super::super::wit_site::GuestBoard;
 use super::*;
 
+mod by_label;
 mod changes_of_a_ticket;
 
 /// A change ask of the given filter, asking nothing beside it.
@@ -5079,12 +5080,13 @@ fn open_work_asks() -> Vec<CallerAsk> {
     let overlap = of(Vec::new(), vec![running, Mark::Act(Act::Approve)]);
     let both = "OpenWorkEventsChangesCounted";
     let noted = "OpenWorkEventsChangesNotesCounted";
+    let marked = "OpenWorkEventsChangesNotesCountedMarked";
     vec![
         ("the factory's poll", both, poll, u32::MAX),
         ("tehas epics", "OpenWorkCounted", all(), 1000),
         ("the industry's queue", noted, queue, 2000),
         ("the millwright's stops", both, stops, 200),
-        ("the millwright's stale sweep", noted, stale, 100),
+        ("the millwright's stale sweep", marked, stale, 100),
         ("the millwright's overlap", "OpenWorkCounted", overlap, 200),
     ]
 }

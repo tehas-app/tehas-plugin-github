@@ -368,6 +368,12 @@ const COMPOSING_LAWS: &[&str] = &[
     // The price of the open work for each caller by the number of its
     // open issues, and of thirty numbers asked in parts of ten.
     "the_open_work_of_every_caller_costs_one_request_for_25_open_issues",
+    // The open work by its labels: no answer to its documents is recorded.
+    "an_ask_by_marks_costs_a_request_for_25_issues_that_carry_one",
+    "an_ask_without_marks_to_take_any_of_sends_what_it_sent",
+    "a_smaller_page_keeps_the_labels_and_the_mark",
+    "an_issue_of_the_answer_without_a_label_asked_is_left_out",
+    "an_ask_of_every_mark_of_the_factory_goes_by_label",
     "thirty_numbers_asked_in_parts_of_ten_cost_three_requests",
     // The errors of the walked page by their paths and the busy
     // ticket's apart walkback under the marks its document gives.

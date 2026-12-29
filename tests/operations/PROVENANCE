@@ -20,6 +20,9 @@
 # documents whose names end in Counted are the plugin's own. One of those is
 # the document of the name before that word, which stands beside it as it
 # was, with the summary of every list of blockers and of parts asked too.
+# The two whose names end in CountedMarked are the plugin's own as well:
+# each is the document of the name before Marked, which stands beside it as
+# it was, asked of the issues that carry any of twenty labels.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = 5e48f16893f38661a84d419b8d4fe26069b7bf91641ad0c0f9d001968a22f5d3
+operations.sha256 = 6bb0a7e62d1c65be337deb3f3a529bba4af8fd7a68aba88ed7711557df8b48e9

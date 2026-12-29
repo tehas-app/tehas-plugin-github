@@ -22,7 +22,9 @@
       "IssueEventsLastMoved",
       "OpenPulls",
       "PullByNumber",
-      "ChangeCloses"
+      "ChangeCloses",
+      "OpenWorkEventsChangesCountedMarked",
+      "OpenWorkEventsChangesNotesCountedMarked"
     ]
   },
   "served": [
@@ -87,6 +89,15 @@
       "order": 277,
       "comment": [
         "One change of the repository that the page of its ticket did not give."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-work-events-changes-marked",
+      "operation": "OpenWorkEventsChangesCountedMarked",
+      "order": 278,
+      "comment": [
+        "The issues that carry one of the labels asked, as the site narrows them."
       ]
     }
   ]

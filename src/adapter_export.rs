@@ -837,6 +837,12 @@ const SERVED_READS: &[ServedRead] = &[
         method: "change-alone",
         operation: "PullByNumber",
     },
+    // The issues that carry one of the labels asked, as the site narrows them.
+    ServedRead {
+        port: "board",
+        method: "open-work-events-changes-marked",
+        operation: "OpenWorkEventsChangesCountedMarked",
+    },
     ServedRead {
         port: "board",
         method: "as-blockers",
@@ -1905,7 +1911,7 @@ fn whole(answer: transport::Answer) -> crate::reads_rest::issue::Answered {
 /// The documents the last release does not hold
 /// (`tests/operations/released.json`), which a host whose table lacks them
 /// refuses by its rule of routes.
-const ADDED: [&str; 37] = [
+const ADDED: [&str; 39] = [
     "BoardClosedClosersCounted",
     "BoardClosedCounted",
     "BoardTargetClosersCounted",
@@ -1927,9 +1933,11 @@ const ADDED: [&str; 37] = [
     "OpenWorkChangesNotesCounted",
     "OpenWorkCounted",
     "OpenWorkEventsChangesCounted",
+    "OpenWorkEventsChangesCountedMarked",
     "OpenWorkEventsChangesMoved",
     "OpenWorkEventsChangesMovedCounted",
     "OpenWorkEventsChangesNotesCounted",
+    "OpenWorkEventsChangesNotesCountedMarked",
     "OpenWorkEventsChangesNotesMoved",
     "OpenWorkEventsChangesNotesMovedCounted",
     "OpenWorkEventsCounted",

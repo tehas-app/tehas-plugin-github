@@ -1,0 +1,4 @@
+### Changes
+
+- The board's read of the open work, where it is asked for the tickets that carry any of several marks, gives those labels to GitHub in its question. GitHub answers with the issues that carry one of them, and the plugin still checks each. Before, every open issue was read, 25 to a request, and those without a label were left out afterwards: of 1000 open issues with ten to find, that took 40 requests, and now takes one. This holds where the ask takes events and open pull requests, as the factory's poll does, and names twenty labels at most. Every other ask is made as before (tehas-app/tehas-factory#6108).
+- Two stored queries are new, `OpenWorkEventsChangesCountedMarked` and `OpenWorkEventsChangesNotesCountedMarked`. A tehas that does not know them refuses a read that asks for any of several marks with events and open pull requests, so it has to take up this version itself (tehas-app/tehas-factory#6108).

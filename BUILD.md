@@ -209,7 +209,11 @@ and the facts over the rest API (`commits.check_runs`,
 `TagsByTime`. A ticket's move into the project is a
 kind of its history too, on documents of their own (`IssueEventsMoved`,
 `IssueEventsLastMoved` and those of the open work whose names hold
-`Moved`), asked only where the caller names that kind. Every method of the world's read realms that asks the site
+`Moved`), asked only where the caller names that kind. An ask of the open
+work with events and closing changes that takes any of several marks names
+their labels to GitHub, twenty at most, on the two documents whose names
+end in `Marked`: GitHub narrows the list, and the component checks it. Any
+other ask of it walks every open issue. Every method of the world's read realms that asks the site
 has its rows; `tests/replay/NOT_SERVED.md` names the filters and asks
 that one of them refuses.
 

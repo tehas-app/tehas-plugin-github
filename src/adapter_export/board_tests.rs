@@ -28,6 +28,7 @@ fn the_walked_reads_hold_their_cursor_as_the_components_own_word() {
         "OpenWorkEventsCounted",
         "OpenWorkChangesCounted",
         "OpenWorkEventsChangesCounted",
+        "OpenWorkEventsChangesCountedMarked",
         "IssueEventsLast",
     ] {
         let route = mapping.route(operation).expect("the operation has a route");
@@ -71,6 +72,12 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // The changes of a ticket that its page did not give.
         ("board", "open-pulls", "OpenPulls"),
         ("board", "change-alone", "PullByNumber"),
+        // The page of the issues that carry one of the labels asked.
+        (
+            "board",
+            "open-work-events-changes-marked",
+            "OpenWorkEventsChangesCountedMarked",
+        ),
         ("board", "as-blockers", "ItemsWithState"),
         ("board", "open-changes", "BoardPulls"),
         ("board", "open-changes-files", "BoardPullsFiles"),

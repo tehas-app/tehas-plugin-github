@@ -150,7 +150,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "c06564a66e0182dd6fb4e4cb894776e376956125ae504f28d35cb423c94401f3"
+ROUTES_SHA256 = "01df8b485d6a471abec0ffb73706439778f66d889cbce50504a1441c0cce4aec"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -356,7 +356,10 @@ class Data(unittest.TestCase):
             persisted += 1
             # A document that ends in Counted has the variables of the one
             # without that end (tests/test_operations.py, Counted).
-            operation = str(route.get("operation")).removesuffix("Counted")
+            # One that ends in CountedMarked has those too, and its labels.
+            marked = str(route.get("operation")).endswith("CountedMarked")
+            operation = str(route.get("operation"))
+            operation = (operation.removesuffix("Marked") if marked else operation).removesuffix("Counted")
             variables = route.get("variables", [])
             self.assertIsInstance(variables, list)
             assert isinstance(variables, list)
@@ -364,6 +367,11 @@ class Data(unittest.TestCase):
                 self.assertIsInstance(variable, dict)
                 assert isinstance(variable, dict)
                 name = variable.get("name")
+                if marked and name in {f"label{n}" for n in range(20)}:
+                    # The labels the open work is narrowed by, which the
+                    # component names: the host gives no list of its words.
+                    self.assertEqual((variable.get("ty"), variable.get("source")), ("label", "adapter"))
+                    continue
                 # The ruled departures of the component's own words,
                 # all by ruling: on the board's four closed and target
                 # documents alone the paging cursor and the closed
