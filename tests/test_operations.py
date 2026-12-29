@@ -149,6 +149,13 @@ _QUEUE = [
         "...on User { databaseId } ...on Bot { databaseId } } } } }",
     ),
 ]
+# The issues that carry any of the labels asked: a variable for each, for the
+# component gives the host no list.
+_LABELS = [f"$label{n}" for n in range(20)]
+_MARKED = [
+    ("$cursor: String, ", "$cursor: String, " + "".join(f"{label}: String!, " for label in _LABELS)),
+    ("issues(states: [OPEN], ", f"issues(states: [OPEN], labels: [{', '.join(_LABELS)}], "),
+]
 TWINS: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "PullsListPage": ("PullsList", _LIST + _LIGHT),
     "PullsListViewerPage": ("PullsListViewer", _LIST + _LIGHT),
@@ -189,6 +196,8 @@ TWINS: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "OpenWorkEventsChangesNotes": ("OpenWorkEventsChanges", _QUEUE),
     "OpenWorkEventsNotesMoved": ("OpenWorkEventsMoved", _QUEUE),
     "OpenWorkEventsChangesNotesMoved": ("OpenWorkEventsChangesMoved", _QUEUE),
+    "OpenWorkEventsChangesCountedMarked": ("OpenWorkEventsChangesCounted", _MARKED),
+    "OpenWorkEventsChangesNotesCountedMarked": ("OpenWorkEventsChangesNotesCounted", _MARKED),
 }
 # A document that asks alone what another asks of several.
 ALONE = {"PullByNumber": "PullsByNumberViewerBodies", "BodyHistory": "BodiesHistory"}
@@ -214,7 +223,12 @@ class Counted(unittest.TestCase):
         self.asked = {op for entry in mapping["methods"].values() for op in entry["operations"]}
 
     def test_every_document_with_such_a_list_has_one_that_counts(self) -> None:
-        listing = {n for n, t in self.texts.items() if any(plain in t for plain, _ in self.SUMMARIES)}
+        # One that ends in CountedMarked is held to the one it stands for (Twins).
+        listing = {
+            n
+            for n, t in self.texts.items()
+            if any(plain in t for plain, _ in self.SUMMARIES) and not n.endswith("CountedMarked")
+        }
         counting = {n for n in listing if n.endswith("Counted")}
         self.assertEqual({n.removesuffix("Counted") for n in counting}, listing - counting)
         self.assertGreater(len(counting), 20)
@@ -490,8 +504,13 @@ class Standing(unittest.TestCase):
         self.assertEqual(missing, [], f"digest documents without the standing ask: {missing}")
 
     def test_only_the_digest_documents_and_the_pulls_ask_it(self) -> None:
-        # One that ends in Counted asks what the one without asks (Counted).
-        asking = {n.removesuffix("Counted") for n, t in self.by_name.items() if "authorAssociation" in t}
+        # One that ends in Counted asks what the one without asks (Counted),
+        # and one that ends in CountedMarked asks it of fewer issues (Twins).
+        asking = {
+            n.removesuffix("Marked").removesuffix("Counted") if n.endswith("CountedMarked") else n.removesuffix("Counted")
+            for n, t in self.by_name.items()
+            if "authorAssociation" in t
+        }
         self.assertEqual(asking, self.DIGEST_FILLING | self.PULLS, "the asking set moved")
 
 

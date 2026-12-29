@@ -42,9 +42,21 @@ fn committed() -> Mapping {
 /// The document a name stands for in the laws of its variables: one that
 /// ends in `Counted` asks what the one without that end asks, with the same
 /// variables, and the two summaries beside it
-/// (`tests/test_operations.py`, `Counted`).
+/// (`tests/test_operations.py`, `Counted`). One that ends in
+/// `CountedMarked` has the variables of that one too, and its labels
+/// ([`a_label_asked`]).
 fn standing(operation: &str) -> &str {
+    let counted = operation.strip_suffix("Marked");
+    let counted = counted.filter(|name| name.ends_with("Counted"));
+    let operation = counted.unwrap_or(operation);
     operation.strip_suffix("Counted").unwrap_or(operation)
+}
+
+/// Whether `name` is one of the twenty labels that a document whose name ends
+/// in `CountedMarked` narrows the open work by.
+fn a_label_asked(operation: &str, name: &str) -> bool {
+    let number = name.strip_prefix("label").and_then(|n| n.parse().ok());
+    operation.ends_with("CountedMarked") && number.is_some_and(|n: usize| n < 20)
 }
 
 /// The call of no words of its own: what a method of a persisted read
@@ -131,15 +143,18 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 // reads ask by, which no open-work port call names, the
                 // page mark the walked parts of a ticket carry, and the page
                 // mark the tags walk carries on the tags document and its
-                // time-ordered twin.
+                // time-ordered twin. Beside these the labels the open work
+                // is narrowed by.
+                let label = a_label_asked(&route.operation, &variable.name);
                 assert!(
-                    matches!(
-                        (
-                            standing(&route.operation),
-                            variable.name.as_str(),
-                            variable.ty.as_str()
-                        ),
-                        ("BodyEdit" | "IssueText", "number", "number")
+                    (label && variable.ty == "label")
+                        || matches!(
+                            (
+                                standing(&route.operation),
+                                variable.name.as_str(),
+                                variable.ty.as_str()
+                            ),
+                            ("BodyEdit" | "IssueText", "number", "number")
                             | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
                             // The smaller pages of a list that carries
@@ -271,7 +286,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("WorkItems", "every", "bool")
                             | ("WorkItems", "noted", "bool")
                             | ("WorkItems", "notes", "number")
-                    ),
+                        ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
                     variable.name
@@ -897,7 +912,11 @@ fn an_adapter_word_of_a_persisted_route_is_a_plain_value_alone() {
         .flat_map(|r| &r.variables)
         .filter(|v| v.source == "adapter" && v.ty == "label")
         .count();
-    assert_eq!(marked, 2, "the two marked roads carry the label word");
+    assert_eq!(
+        marked,
+        2 + 2 * 20,
+        "the two marked roads carry the label word, the two of the open work twenty each"
+    );
 }
 
 /// The eight history reads, each of which names the site's item types

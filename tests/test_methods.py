@@ -47,7 +47,7 @@ MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
 # every write goes over REST.
-OPERATIONS_SHA256 = "5e48f16893f38661a84d419b8d4fe26069b7bf91641ad0c0f9d001968a22f5d3"
+OPERATIONS_SHA256 = "6bb0a7e62d1c65be337deb3f3a529bba4af8fd7a68aba88ed7711557df8b48e9"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
@@ -900,7 +900,7 @@ class GateWords(unittest.TestCase):
                     )
 
 
-# The six history reads: each names the site's item types for what
+# The history reads: each names the site's item types for what
 # happened on a work item, by its `types` variable. The fourteen kinds
 # and the site's word for each, in the table's order, as the registry
 # writes them and the host's replay table carries them: the kinds are
@@ -913,6 +913,7 @@ HISTORY_READS = (
     "IssueFirstWholeCounted",
     "OpenWorkEventsCounted",
     "OpenWorkEventsChangesCounted",
+    "OpenWorkEventsChangesCountedMarked",
 )
 HISTORY_ROWS: list[dict[str, str]] = [
     {"kind": "marked", "word": "LABELED_EVENT"},
@@ -934,7 +935,7 @@ HISTORY_ROWS: list[dict[str, str]] = [
 
 class HistoryRows(unittest.TestCase):
     """(h) The history reads name the site's item types for what
-    happened: each of the six carries the fourteen kinds as rows of
+    happened: each of them carries the fourteen kinds as rows of
     its `types` variable, the same rows in the same order, so the host
     turns the caller's words by them and a kind no row names leaves
     that route out of the call."""
@@ -954,7 +955,7 @@ class HistoryRows(unittest.TestCase):
         self.assertEqual(held, set(HISTORY_READS), "a history read is not in the table")
 
     def test_the_history_rows_are_the_closed_fourteen(self) -> None:
-        # The rows the six reads carry are closed: fourteen kinds, each
+        # The rows the reads carry are closed: fourteen kinds, each
         # with its one word, the kinds the caller's kebab words and the
         # words the site's upper forms, and no kind or word repeats.
         self.assertEqual(len(HISTORY_ROWS), 14, "the history holds fourteen kinds")

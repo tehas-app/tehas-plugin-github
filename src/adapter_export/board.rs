@@ -61,13 +61,14 @@ impl WorkHost {
 /// the entry that carries them. The queue twins stand under the queue
 /// read's own row, the one-ticket twin under the work item's; both reads
 /// ask that one, and the entry of each lists it.
-const NOTES_DOCUMENTS: [(&str, &str); 7] = [
+const NOTES_DOCUMENTS: [(&str, &str); 8] = [
     ("OpenWorkNotesCounted", "open-work"),
     ("OpenWorkChangesNotesCounted", "open-work"),
     ("OpenWorkEventsNotesCounted", "open-work"),
     ("OpenWorkEventsChangesNotesCounted", "open-work"),
     ("OpenWorkEventsNotesMovedCounted", "open-work"),
     ("OpenWorkEventsChangesNotesMovedCounted", "open-work"),
+    ("OpenWorkEventsChangesNotesCountedMarked", "open-work"),
     ("OneTicketNotes", "work-item"),
 ];
 
@@ -223,6 +224,29 @@ fn changes_call(words: &[(&str, &str)]) -> Call {
         body: None,
         trigger: None,
     }
+}
+
+/// The variables a document of the issues that carry any of several labels
+/// names them by, one for each word of the closed set
+/// ([`crate::table::label`]). The host sends a list of the component's words
+/// for no variable, so each label has a variable of its own.
+const LABELS: [&str; 20] = [
+    "label0", "label1", "label2", "label3", "label4", "label5", "label6", "label7", "label8",
+    "label9", "label10", "label11", "label12", "label13", "label14", "label15", "label16",
+    "label17", "label18", "label19",
+];
+
+/// The words of [`LABELS`] for the marks a ticket carries any of. A variable
+/// must have its word, so the names go round until each has one: the site
+/// takes a label named twice as one. None where no mark is named, and where
+/// there are more than the variables hold.
+fn labels_asked(any: &[world::Mark]) -> Option<Labels> {
+    let names: BTreeSet<String> = any.iter().map(crate::table::mark_name).collect();
+    if names.is_empty() || names.len() > LABELS.len() {
+        return None;
+    }
+    let round = names.iter().cycle().cloned();
+    Some(LABELS.into_iter().zip(round).collect())
 }
 
 /// The words of a page of a walked list: the mark the page before
@@ -523,18 +547,42 @@ fn open_work_base(ask: &wit_site::BoardAsk) -> (&'static str, bool) {
     (document, changes)
 }
 
+/// The labels a walk names on each of its pages, each beside its variable.
+type Labels = Vec<(&'static str, String)>;
+
 /// The document the walk asks: the notes twin of the standing shape
 /// where the ask takes a window of notes, the standing document itself
 /// where it takes none or walks them all apart (the twins carry the
-/// page and its newest note bodies in one request).
-fn open_work_shape(ask: &wit_site::BoardAsk) -> (&'static str, &'static str, bool, NotesAsk) {
-    let (plain, changes) = open_work_base(ask);
+/// page and its newest note bodies in one request). Beside them stand the
+/// labels the site narrows its list by, where the ask names marks it takes
+/// any of and the shape has a document for it: the page of events and
+/// closers has one, for the asks made every round. The other shapes have
+/// none, name no label, and are narrowed by [`stands`] alone.
+fn open_work_shape(
+    ask: &wit_site::BoardAsk,
+) -> (&'static str, &'static str, bool, NotesAsk, Labels) {
+    let (base, changes) = open_work_base(ask);
+    let (plain, labels) = match (base, labels_asked(&ask.filter.carrying_any)) {
+        ("OpenWorkEventsChangesCounted", Some(labels)) => {
+            ("OpenWorkEventsChangesCountedMarked", labels)
+        }
+        _ => (base, Vec::new()),
+    };
     let notes = notes_of(ask);
     let operation = match notes {
         NotesAsk::Window { .. } => sized_twin(plain),
         NotesAsk::None | NotesAsk::All => plain,
     };
-    (operation, plain, changes, notes)
+    (operation, plain, changes, notes, labels)
+}
+
+/// The words of one page of the walk: the labels it is held to, those of
+/// its size where the document takes one, and the mark it reads on from.
+fn page_call(shape: &QueueShape<'_>, sized: &[(&str, &str)], cursor: Option<&str>) -> Call {
+    let labels = shape.labels.iter().map(|(name, label)| (*name, &**label));
+    let mark = cursor.map(|mark| ("cursor", mark));
+    let words: Vec<_> = labels.chain(sized.iter().copied()).chain(mark).collect();
+    changes_call(&words)
 }
 
 /// The notes twin of the standing document `plain`, which takes the page
@@ -546,6 +594,7 @@ fn sized_twin(plain: &str) -> &'static str {
         "OpenWorkEventsMovedCounted" => "OpenWorkEventsNotesMovedCounted",
         "OpenWorkChangesCounted" => "OpenWorkChangesNotesCounted",
         "OpenWorkEventsChangesCounted" => "OpenWorkEventsChangesNotesCounted",
+        "OpenWorkEventsChangesCountedMarked" => "OpenWorkEventsChangesNotesCountedMarked",
         _ => "OpenWorkEventsChangesNotesMovedCounted",
     }
 }
@@ -653,6 +702,8 @@ struct QueueShape<'a> {
     /// What the ask takes of each ticket's notes: the page twin carries
     /// the newest window beside the page; the whole walks apart.
     notes: NotesAsk,
+    /// The labels every page of the walk names.
+    labels: Labels,
 }
 
 /// One item of the walked queue as the read answers it: whole, the
@@ -906,14 +957,11 @@ fn standing_page(
     } = *shape;
     for rung in kept..crate::reads_open_work::PAGE_LADDER.len() {
         let asked = if rung == 0 {
-            host.ask(plain, walked_call("cursor", cursor))
+            host.ask(plain, page_call(shape, &[], cursor))
         } else {
             let size = crate::reads_open_work::PAGE_LADDER[rung].to_string();
-            let mut words: Vec<(&str, &str)> = vec![("first", size.as_str()), ("notes", NO_NOTES)];
-            if let Some(mark) = cursor {
-                words.push(("cursor", mark));
-            }
-            host.ask(sized_twin(plain), changes_call(&words))
+            let sized = [("first", size.as_str()), ("notes", NO_NOTES)];
+            host.ask(sized_twin(plain), page_call(shape, &sized, cursor))
         };
         let answer = match asked {
             Err(Outcome::Unread(Unread::TooLarge)) => continue,
@@ -962,14 +1010,11 @@ fn ask_page(
     let notes_word = crate::reads_open_work::NOTES_PAGE.to_string();
     for rung in kept..crate::reads_open_work::PAGE_LADDER.len() {
         let size_word = crate::reads_open_work::PAGE_LADDER[rung].to_string();
-        let mut words: Vec<(&str, &str)> = vec![
+        let sized = [
             ("first", size_word.as_str()),
             ("notes", notes_word.as_str()),
         ];
-        if let Some(mark) = cursor {
-            words.push(("cursor", mark));
-        }
-        let answer = match host.ask(operation, changes_call(&words)) {
+        let answer = match host.ask(operation, page_call(shape, &sized, cursor)) {
             // The port's word for a too-large answer: the same cursor
             // at the next size down, no size asked twice.
             Err(Outcome::Unread(Unread::TooLarge)) => continue,
@@ -1590,7 +1635,7 @@ impl Board {
         ask: &wit_site::BoardAsk,
         bound: wit_site::Bound,
     ) -> Result<Vec<(String, QueueEntry)>, Outcome> {
-        let (operation, plain, changes, notes) = open_work_shape(ask);
+        let (operation, plain, changes, notes, labels) = open_work_shape(ask);
         let events = events_of(ask);
         let narrow = asked_narrow(&ask.filter);
         let not_read: Vec<String> = ask
@@ -1620,6 +1665,7 @@ impl Board {
             bound,
             cap,
             notes,
+            labels,
         };
         loop {
             match queue_walk(&mut host, &shape) {

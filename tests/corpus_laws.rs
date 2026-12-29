@@ -35,7 +35,7 @@ const JOININGS: [(&str, &[&str]); 7] = [
 
 /// The part documents, whose nodes now carry the title and the link
 /// beside the number, the state and the repository each names.
-const PARTS: [&str; 16] = [
+const PARTS: [&str; 17] = [
     "IssueFirst",
     "IssueFirstLast",
     "IssueFirstWhole",
@@ -52,6 +52,7 @@ const PARTS: [&str; 16] = [
     "OpenWorkChangesCounted",
     "OpenWorkEventsCounted",
     "OpenWorkEventsChangesCounted",
+    "OpenWorkEventsChangesCountedMarked",
 ];
 
 /// The parameters of a document: the words between the operation's own
