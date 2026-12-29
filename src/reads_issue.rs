@@ -1085,7 +1085,11 @@ pub(crate) fn last_edit(
 /// version that names nobody, and the hold judges a deleted account's
 /// versions as it judges any other; a marker inside such a comment
 /// counts for no account. A comment edited in the second it was made
-/// keeps the page's two stamps equal, so the page calls it untouched:
+/// keeps the page's two stamps equal; where its text holds our marker
+/// syntax the page calls it touched all the same, so the walk tells
+/// that edit and its editor, and where the walk cannot tell, the read
+/// is refused, never the author's own (tehas-app/tehas-plugin-github#320).
+/// A text with no marker and equal stamps is still called untouched:
 /// that second leaves its edit untold, its editor unnamed. A node of a
 /// comment the read did not ask says nothing: the page's nodes are
 /// judged for the asked ids alone. The walk asks from the start of the

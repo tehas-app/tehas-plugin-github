@@ -486,7 +486,10 @@ fn reads_rest_issue_comments_read_the_blueprints_page() {
         AT,
     );
     let page = reads_rest::issue_comments(7, &[], &body).expect("the page reads");
-    assert!(!page.touched && !page.next);
+    assert!(
+        page.touched && !page.next,
+        "a text with a marker is asked whatever its stamps"
+    );
     let c = &page.comments[0];
     assert_eq!(c.id, "2501240021");
     assert_eq!(c.body, "No.\r\n<!-- tehas:finish issue=9 result=opened -->");
@@ -525,6 +528,13 @@ fn reads_rest_issue_comments_say_when_a_comment_was_touched() {
             .expect("reads")
             .touched,
         "a text that may name an approval is asked for its edit whatever its times"
+    );
+    let marked = page_of("<!-- tehas:finish issue=7 result=opened -->", AT, AT);
+    assert!(
+        reads_rest::issue_comments(7, &[], &marked)
+            .expect("reads")
+            .touched,
+        "equal stamps prove no text of a marker unedited (tehas-app/tehas-plugin-github#320)"
     );
     let other = page_of("Start #8 on 0abc.", AT, AT);
     assert!(

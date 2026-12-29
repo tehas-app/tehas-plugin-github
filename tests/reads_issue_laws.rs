@@ -293,6 +293,23 @@ fn walk_page(nodes: Vec<serde_json::Value>, more: bool, cursor: Option<&str>) ->
     .into_bytes()
 }
 
+/// The by-number walk's word that these comments were never edited: no
+/// last edit and no version. Composed, not recorded at GitHub: a text
+/// with a marker is asked whatever its stamps
+/// (tehas-app/tehas-plugin-github#320).
+fn never_edited(ids: &[u64]) -> Vec<serde_json::Value> {
+    ids.iter()
+        .map(|id| walk_node_vers(*id, None, None, Vec::new()))
+        .collect()
+}
+
+/// The two comments of the recorded page of issue seven, each with a
+/// marker in its text.
+const COMMENTS_7: [u64; 2] = [2501240011, 2501240012];
+
+/// The recorded question comment's number.
+const QUESTION: u64 = 2501230002;
+
 /// The moments the touched laws stand at: made, moved on the page, and
 /// a last edit the walk tells that stands later than the page's stamp.
 const MADE: &str = "2026-11-20T10:00:00Z";
@@ -780,15 +797,21 @@ fn a_404_is_not_found_and_another_issue_is_inconsistent() {
 fn a_blueprint_at_depth_last_takes_the_newest_comments() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("tickets.notes", recorded("comments-7.json"));
+        .with("tickets.notes", recorded("comments-7.json"))
+        .with_walk(never_edited(&COMMENTS_7), false, None);
     let depth = wit::Depth::Last(wit_out::DepthLast { notes: 1 });
     let b = reads_issue::blueprint(&mut host, "7", &depth).expect("the blueprint");
     assert_eq!(
-        host.asked,
-        vec![
+        host.asked[..2],
+        [
             ("issues.get".to_string(), number("7"), vec![]),
             ("tickets.notes".to_string(), number("7"), page("100", "1")),
         ]
+    );
+    assert_eq!(
+        host.operations(),
+        ["issues.get", "tickets.notes", "IssueCommentEdits"],
+        "texts with markers are asked of the walk"
     );
     assert_eq!(b.comments.items.len(), 1);
     assert!(b.comments.more);
@@ -796,7 +819,8 @@ fn a_blueprint_at_depth_last_takes_the_newest_comments() {
 
     let mut all = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("tickets.notes", recorded("comments-7.json"));
+        .with("tickets.notes", recorded("comments-7.json"))
+        .with_walk(never_edited(&COMMENTS_7), false, None);
     let b = reads_issue::blueprint(&mut all, "7", &wit::Depth::All).expect("the blueprint");
     assert_eq!(b.comments.items.len(), 2);
     assert!(!b.comments.more, "depth all: more is false");
@@ -808,7 +832,8 @@ fn a_blueprint_at_depth_cut_cuts_each_comments_text() {
     long[1]["body"] = "x".repeat(300).into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("tickets.notes", long.to_string().into_bytes());
+        .with("tickets.notes", long.to_string().into_bytes())
+        .with_walk(never_edited(&COMMENTS_7), false, None);
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 2 });
     let b = reads_issue::blueprint(&mut host, "7", &depth).expect("the blueprint");
     assert_eq!(b.comments.items[1].body.chars().count(), 200);
@@ -821,15 +846,21 @@ fn a_blueprint_at_depth_cut_cuts_each_comments_text() {
 fn comments_7_100_sends_exactly_the_first_page_of_a_hundred() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("tickets.notes", recorded("comments-7.json"));
+        .with("tickets.notes", recorded("comments-7.json"))
+        .with_walk(never_edited(&COMMENTS_7), false, None);
     let got = reads_issue::comments(&mut host, "7", 100).expect("the comments");
     assert_eq!(got.len(), 2);
     assert_eq!(
-        host.asked,
-        vec![
+        host.asked[..2],
+        [
             ("issues.get".to_string(), number("7"), vec![]),
             ("tickets.notes".to_string(), number("7"), page("100", "1")),
         ]
+    );
+    assert_eq!(
+        host.operations(),
+        ["issues.get", "tickets.notes", "IssueCommentEdits"],
+        "one page of comments, and the walk for the texts with markers"
     );
     // The committed route builds it, and the host of acme/widget sends it
     // as GET /repos/acme/widget/issues/7/comments?per_page=100&page=1.
@@ -862,7 +893,8 @@ fn comments_7_100_sends_exactly_the_first_page_of_a_hundred() {
 fn comments_read_as_the_blueprints_comments() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("tickets.notes", recorded("comments-7.json"));
+        .with("tickets.notes", recorded("comments-7.json"))
+        .with_walk(never_edited(&COMMENTS_7), false, None);
     let got = reads_issue::comments(&mut host, "7", 100).expect("the comments");
     let first = &got[0];
     assert_eq!(first.id, "2501240011", "the comment's REST number");
@@ -911,7 +943,9 @@ fn comments_past_the_bound_or_past_the_page_are_cut() {
         "no page read past the count"
     );
 
-    let mut next = Fake::default().with("issues.get", recorded("issues-get-7.json"));
+    let mut next = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with_walk(never_edited(&COMMENTS_7), false, None);
     next.answer(
         "tickets.notes",
         Ok(answered(link_next(2), recorded("comments-7.json"))),
@@ -927,7 +961,8 @@ fn comments_past_the_bound_or_past_the_page_are_cut() {
     more["comments"] = 0.into();
     let mut drift = Fake::default()
         .with("issues.get", more.to_string().into_bytes())
-        .with("tickets.notes", recorded("comments-7.json"));
+        .with("tickets.notes", recorded("comments-7.json"))
+        .with_walk(never_edited(&COMMENTS_7), false, None);
     assert_eq!(
         reads_issue::comments(&mut drift, "7", 1).err(),
         Some(Outcome::Unread(Unread::Cut)),
@@ -1526,7 +1561,9 @@ fn question_with(fields: &[(&str, Value)]) -> Vec<u8> {
 /// the same answer, its author's kind and id among it.
 #[test]
 fn comments_by_id_reads_each_comment_by_its_rest_number() {
-    let mut host = Fake::default().with("comments.get", recorded_question());
+    let mut host = Fake::default()
+        .with("comments.get", recorded_question())
+        .with_walk(never_edited(&[QUESTION]), false, None);
     let got = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0, "2501230002");
@@ -1546,12 +1583,17 @@ fn comments_by_id_reads_each_comment_by_its_rest_number() {
         )
     );
     assert_eq!(
-        host.asked,
-        vec![(
+        host.asked[..1],
+        [(
             "comments.get".to_string(),
             vec![("id".to_string(), "2501230002".to_string())],
             Vec::new()
         )]
+    );
+    assert_eq!(
+        host.operations(),
+        ["comments.get", "IssueCommentEdits"],
+        "a text with a marker is asked of the walk"
     );
     // The same answer on the blueprint's page reads as the same comment.
     let page = serde_json::to_vec(&vec![question_comment()]).expect("JSON");
@@ -1585,8 +1627,9 @@ fn every_read_of_a_comment_spells_its_writer_one_way() {
             "pageInfo": {"hasPreviousPage": false, "startCursor": null}}}}}});
         let newest = newest.to_string().into_bytes();
 
-        let mut host =
-            Fake::default().with("comments.get", serde_json::to_vec(&row).expect("JSON"));
+        let mut host = Fake::default()
+            .with("comments.get", serde_json::to_vec(&row).expect("JSON"))
+            .with_walk(never_edited(&[QUESTION]), false, None);
         let mut by_id = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
         let by_id = by_id.remove(0).1.expect("the comment by its number");
         let on_page = github_adapter::reads_rest::issue_comments(7, &[], &page).expect("the page");
@@ -1641,7 +1684,9 @@ fn comments_by_id_refuses_more_ids_than_one_page_before_any_request() {
         );
     }
     assert!(host.asked.is_empty(), "{} asked", host.asked.len());
-    let mut host = Fake::default().with("comments.get", recorded_question());
+    // A text with no marker, so each id costs its one request.
+    let plain = question_with(&[("body", "Which defaults?".into())]);
+    let mut host = Fake::default().with("comments.get", plain);
     let got = reads_issue::comments_by_id(&mut host, &ids[..100]);
     for (id, answer) in got.iter().take(99) {
         assert_eq!(id, "2501230002");
@@ -1725,7 +1770,7 @@ fn comments_by_id_holds_each_answer_to_the_comment_asked() {
         assert_eq!(host.operations(), ["comments.get"]);
     }
     // A missing comment is its own answer, and the next is still read.
-    let mut host = Fake::default();
+    let mut host = Fake::default().with_walk(never_edited(&[QUESTION]), false, None);
     host.answer("comments.get", Err(Outcome::NotFound));
     host.answer(
         "comments.get",
@@ -1738,7 +1783,10 @@ fn comments_by_id_holds_each_answer_to_the_comment_asked() {
     assert_eq!(got[0].1.as_ref().err(), Some(&Outcome::NotFound));
     assert_eq!(got[1].0, ids[1]);
     assert!(got[1].1.is_ok());
-    assert_eq!(host.operations(), ["comments.get", "comments.get"]);
+    assert_eq!(
+        host.operations(),
+        ["comments.get", "comments.get", "IssueCommentEdits"]
+    );
 }
 
 /// A touched comment read by its number costs two requests: its own
@@ -1779,7 +1827,10 @@ fn comments_by_id_walks_a_touched_comment_and_serves_its_editor() {
 #[test]
 fn comments_by_id_refuses_a_touched_id_the_walk_holds_not_for_that_id_alone() {
     let mut host = Fake::default()
-        .with("comments.get", recorded_question())
+        .with(
+            "comments.get",
+            question_with(&[("body", "Which defaults?".into())]),
+        )
         .with("comments.get", question_moved(QMOVED))
         .with_walk(vec![walk_node(2501239999, None, None)], false, None);
     let got = reads_issue::comments_by_id(
@@ -2902,6 +2953,78 @@ fn a_marker_the_newest_version_lacks_is_no_answer() {
     );
 }
 
+/// A comment edited in the second it was made keeps its two stamps
+/// equal, so the stamps cannot tell it from one never edited
+/// (tehas-app/tehas-plugin-github#320). Where its text holds a marker,
+/// the thing a program trusts, equal stamps are no proof: the by-number
+/// document is asked. A second version names the edit and its editor; a
+/// second version by another account in that one second cannot say
+/// whose the words are, and the read has no answer, never the author's
+/// own; no last edit and no version leaves it unedited. The fixtures
+/// are composed, not recorded at GitHub.
+#[test]
+fn a_marked_comment_edited_in_its_own_second_is_read_as_edited() {
+    let raw = "<!-- tehas:finish issue=7 result=opened -->\nWord 901.";
+    let mut page = talk_comment(901, MADE, MADE, "octo-dev");
+    page["body"] = raw.into();
+    let walk = |editor: &str| {
+        vec![walk_node_vers(
+            901,
+            Some(MADE),
+            Some(walk_editor(editor)),
+            vec![
+                walk_version(Some(raw), MADE, Some(walk_editor(editor)), false),
+                walk_version(
+                    Some("Word 901."),
+                    MADE,
+                    Some(walk_editor("octo-dev")),
+                    false,
+                ),
+            ],
+        )]
+    };
+
+    let mut host =
+        Fake::default()
+            .with_talk(vec![page.clone()])
+            .with_walk(walk("octo-dev"), false, None);
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("the walk answers the comment of equal stamps");
+    assert_eq!(
+        talk[0]
+            .editor
+            .as_ref()
+            .expect("equal stamps beside a second version are an edit")
+            .login,
+        "octo-dev"
+    );
+    assert!(talk[0].edited.is_some());
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+
+    let mut host =
+        Fake::default()
+            .with_talk(vec![page.clone()])
+            .with_walk(walk("robin"), false, None);
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "another account's edit in the same second is never the author's own words"
+    );
+
+    let mut host = Fake::default().with_talk(vec![page]).with_walk(
+        vec![walk_node_vers(901, None, None, Vec::new())],
+        false,
+        None,
+    );
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("the walk answers the comment of equal stamps");
+    assert!(
+        talk[0].editor.is_none() && talk[0].edited.is_none(),
+        "equal stamps and no other version: unedited"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
 /// The list's order is no word to trust (the site lists the newest
 /// version FIRST, `versions_of` reverses the answer to oldest first;
 /// tehas-app/tehas-plugin-github#133): the newest version is the one
@@ -3489,9 +3612,14 @@ fn the_edits_walk_asks_from_the_start_and_stops_at_the_last_touched_id() {
 /// edits ask at all.
 #[test]
 fn an_untouched_read_asks_not_one_edits_walk() {
+    // Texts with no marker: a marker is asked whatever its stamps
+    // (tehas-app/tehas-plugin-github#320).
+    let mut plain = json("comments-7.json");
+    plain[0]["body"] = "Opened the change.".into();
+    plain[1]["body"] = "Copied from the other plan.".into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("tickets.notes", recorded("comments-7.json"));
+        .with("tickets.notes", plain.to_string().into_bytes());
     reads_issue::comments(&mut host, "7", 100).expect("the untouched page reads");
     assert!(
         !host.operations().contains(&"IssueCommentEdits"),
