@@ -1417,10 +1417,6 @@ fn a_batch_answers_each_asked_key_once_in_the_order_asked() {
         ),
         aliased_answer(&[("s0", ticket_node(7))], "null"),
         aliased_answer(
-            &[("s0", ticket_node(7)), ("s1", ticket_node(424242))],
-            "null",
-        ),
-        aliased_answer(
             &[
                 ("s0", ticket_node(7)),
                 ("s1", ticket_node(31)),
@@ -1473,6 +1469,110 @@ fn a_batch_answers_each_asked_key_once_in_the_order_asked() {
     let (got, asked) = through(reply(found()), || Tickets::default().several(Vec::new()));
     assert!(asked.is_empty());
     assert!(got.is_empty());
+}
+
+/// A node that names another number is that key's `Unread(Inconsistent)`,
+/// not a malformed answer for every key. Structural failures still fail the
+/// whole read: an asked key left out, an alias past the keys, and a node whose
+/// number does not parse.
+#[test]
+fn a_batch_node_of_another_number_is_inconsistent_for_its_key_only() {
+    let key = |number: &str| wit_site::TicketKey::Number(number.to_string());
+    let inconsistent = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+        Unread::Inconsistent,
+    )));
+    let reply = |body: Vec<u8>| vec![answered(200, &[], &body)];
+    let wrong = || aliased_answer(&[("s0", ticket_node(7)), ("s1", ticket_node(40))], "null");
+
+    let (got, asked) = through(reply(wrong()), || {
+        Tickets::default().what_are(vec!["7".to_string(), "31".to_string()])
+    });
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        batch_words(&got),
+        ["\"7\" ok".to_string(), format!("\"31\" {inconsistent}")]
+    );
+
+    let (got, _) = through(
+        reply(aliased_answer(&[("s0", ticket_node(40))], "null")),
+        || Tickets::default().what_is("7".to_string()),
+    );
+    assert_eq!(
+        word(&got.expect_err("another number is inconsistent")),
+        inconsistent
+    );
+
+    let (got, _) = through(reply(wrong()), || {
+        Tickets::default().several(vec![key("7"), key("31")])
+    });
+    assert_eq!(
+        batch_words(&got),
+        [
+            format!("{:?} ok", key("7")),
+            format!("{:?} {inconsistent}", key("31"))
+        ]
+    );
+
+    let (got, _) = through(reply(wrong()), || {
+        Tickets::default().several_with_closers(vec![key("7"), key("31")])
+    });
+    assert_eq!(
+        batch_words(&got),
+        [
+            format!("{:?} ok", key("7")),
+            format!("{:?} {inconsistent}", key("31"))
+        ]
+    );
+
+    let (got, _) = through(reply(wrong()), || {
+        Board::default().as_blockers(vec!["7".to_string(), "31".to_string()])
+    });
+    assert_eq!(
+        batch_words(&got),
+        ["\"7\" ok".to_string(), format!("\"31\" {inconsistent}")]
+    );
+
+    let (got, _) = through(reply(wrong()), || {
+        Blueprints::default().body_edits_of(vec!["7".to_string(), "31".to_string()], 10)
+    });
+    assert_eq!(
+        batch_words(&got),
+        ["\"7\" ok".to_string(), format!("\"31\" {inconsistent}")]
+    );
+
+    let (got, _) = through(reply(wrong()), || {
+        Blueprints::default()
+            .body_edits_together(vec!["7".to_string(), "31".to_string()], 10)
+            .map(|answers| batch_words(&answers))
+    });
+    assert_eq!(
+        got.expect("the read answers"),
+        ["\"7\" ok".to_string(), format!("\"31\" {inconsistent}")]
+    );
+
+    // A shared TooLarge answer makes each body read alone. The wrong node
+    // in the first alone read is inconsistent for that body alone too.
+    let (got, asked) = through(
+        vec![
+            Err(Error::TooLarge),
+            answered(
+                200,
+                &[],
+                &aliased_answer(&[("s0", ticket_node(40))], "null"),
+            ),
+            answered(
+                200,
+                &[],
+                &aliased_answer(&[("s0", ticket_node(31))], "null"),
+            ),
+        ],
+        || Blueprints::default().body_edits_of(vec!["7".to_string(), "31".to_string()], 10),
+    );
+    assert_eq!(asked.len(), 3);
+    assert_eq!(
+        batch_words(&got),
+        [format!("\"7\" {inconsistent}"), "\"31\" ok".to_string()]
+    );
 }
 
 /// Thirty numbers are more than the ten a document holds. Asked in one

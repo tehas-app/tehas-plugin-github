@@ -335,6 +335,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "an_edit_without_a_version_to_hold_names_no_editor",
     "a_note_has_the_time_of_the_edit_it_names",
     "a_batch_answers_each_asked_key_once_in_the_order_asked",
+    "a_batch_node_of_another_number_is_inconsistent_for_its_key_only",
     "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
     "a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request",
     "a_filter_the_document_cannot_express_is_refused_before_any_request",
