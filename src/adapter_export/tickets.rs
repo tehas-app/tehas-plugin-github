@@ -1513,16 +1513,17 @@ fn marked_note(
             if !marked_ours(&comment.author) {
                 continue;
             }
-            if !edited.contains(&comment.id) {
-                return Ok(Hit::Marked);
-            }
-            // The marker is ours and the page says the note was
-            // edited: its last edit settles the vouch as the body's own
-            // edit settles the body (tehas-app/tehas-plugin-github#196).
+            // The marker is ours: its last edit settles the vouch as the
+            // body's own edit settles the body
+            // (tehas-app/tehas-plugin-github#196). Equal stamps prove no
+            // note unedited, for an edit in the second it was made leaves
+            // them equal, so every marked note is asked
+            // (tehas-app/tehas-plugin-github#320).
+            let stamped = edited.contains(&comment.id);
             let mut stamps = page.touched_items.iter();
             let stamp = stamps.find(|(id, _)| id.to_string() == comment.id);
             let updated = stamp.map_or(comment.created, |(_, at)| *at);
-            if note_vouch(host, standing, number, comment, updated)? {
+            if note_vouch(host, standing, number, comment, updated, stamped)? {
                 return Ok(Hit::Marked);
             }
             // Below triage the note does not mark and the search goes
@@ -1633,8 +1634,12 @@ fn may_vouch(
     Ok(ours_of(editor) || editor_marks(host, standing, editor)?)
 }
 
-/// Whether the marker in the text of `note`, which its page calls edited at
-/// `updated`, is vouched for by the account of its last edit. The text is
+/// Whether the marker in the text of `note`, whose page gives it the stamp
+/// `updated`, is vouched for by the account of its last edit, or, where
+/// the edit history says it was never edited and its stamps did not move
+/// (`stamped` false), by its author, whom the caller has held to be ours:
+/// equal stamps alone prove no note unedited
+/// (tehas-app/tehas-plugin-github#320). The text is
 /// held to that edit ([`issue::last_edit`]): where the two do not agree,
 /// the answer is `Unread(Inconsistent)`. A last edit whose version is
 /// deleted or has no text holds no text: where it is the one the page is
@@ -1657,6 +1662,7 @@ fn note_vouch(
     number: u64,
     note: &wit_site::Comment,
     updated: i64,
+    stamped: bool,
 ) -> Result<bool, Outcome> {
     let refused = Err(Outcome::Refused(Refusal::Unsupported));
     let Some(node) = note_edit(host, number, &note.id)? else {
@@ -1665,6 +1671,7 @@ fn note_vouch(
     match issue::last_edit(&node, updated, note.raw.as_deref()) {
         issue::LastEdit::By(editor, _) => may_vouch(host, standing, &editor),
         issue::LastEdit::Suspect => Err(Outcome::Unread(Unread::Inconsistent)),
+        issue::LastEdit::Never if !stamped => Ok(true),
         issue::LastEdit::Never => refused,
         issue::LastEdit::Refused => match node.editor.filter(|_| node.last_edited == Some(updated))
         {

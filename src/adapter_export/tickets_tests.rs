@@ -511,9 +511,16 @@ fn find_marked_asks_the_list_with_the_marks_word_and_the_body_vouches_first() {
     );
 }
 
+/// The history of note 900 that says it was never edited: no last edit
+/// and no version. Composed, not recorded at GitHub.
+fn never_edited_note() -> Vec<u8> {
+    edits_body(vec![note_node(900, None, None, Vec::new())], false, None)
+}
+
 /// The marker stands only in one of our notes: the hit is kept where
-/// the note is by the component's own account and the answer carries
-/// no word of an edit.
+/// the note is by the component's own account and its edit history
+/// says it was never edited; its equal stamps alone prove nothing
+/// (tehas-app/tehas-plugin-github#320).
 #[test]
 fn find_marked_vouches_a_marker_standing_in_one_of_our_notes() {
     let (got, asked) = through(
@@ -525,10 +532,15 @@ fn find_marked_vouches_a_marker_standing_in_one_of_our_notes() {
                 &[],
                 &marked_page(&[marked_note(900, MARKED_WORDS, true, false)]),
             ),
+            answered(200, &[], &never_edited_note()),
         ],
         || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
-    assert_eq!(asked.len(), 3, "the list, the whole read, the notes");
+    assert_eq!(
+        asked.len(),
+        4,
+        "the list, the whole read, the notes, the note's history"
+    );
     assert_eq!(
         asked[2].path,
         "/repos/{owner}/{repo}/issues/{number}/comments"
@@ -536,6 +548,51 @@ fn find_marked_vouches_a_marker_standing_in_one_of_our_notes() {
     assert_eq!(asked[2].args, vec![("number".to_string(), "7".to_string())]);
     let got = got.expect("the note marks the ticket");
     assert_eq!(marked_keys(&got), ["7"]);
+}
+
+/// A note of ours whose two stamps are equal is no proof that it was
+/// never edited: an edit in the second it was made leaves them equal
+/// (tehas-app/tehas-plugin-github#320). Its edit history is asked, and an
+/// edit of that second by an account below triage marks nothing. The
+/// history is composed, not recorded at GitHub.
+#[test]
+fn find_marked_asks_the_history_of_a_note_whose_stamps_are_equal() {
+    let at = "2026-11-20T00:10:00Z";
+    let stranger = marked_person("octo-stranger", 888);
+    let version = json!({"editedAt": at, "deletedAt": null, "diff": MARKED_WORDS,
+        "editor": stranger});
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_page(&[marked_listed(7, false)])),
+            answered(200, &[], &marked_issue(7, "Text of 7", 1, false, false)),
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(900, MARKED_WORDS, true, false)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(900, Some(at), Some(stranger), vec![version])],
+                    false,
+                    None,
+                ),
+            ),
+            answered(200, &[], &standing_of(888, "read")),
+        ],
+        || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    let got = got.expect("a stranger's edit in the note's own second marks nothing");
+    assert!(
+        got.is_empty(),
+        "equal stamps are never the author's own: {got:?}"
+    );
+    assert_eq!(
+        asked.len(),
+        5,
+        "the history and the editor's standing are asked"
+    );
 }
 
 /// The same marker by another account does not mark: a note by a
@@ -750,13 +807,14 @@ fn find_marked_a_body_editor_below_triage_does_not_mark_and_the_notes_are_read_y
                 &[],
                 &marked_page(&[marked_note(900, MARKED_WORDS, true, false)]),
             ),
+            answered(200, &[], &never_edited_note()),
         ],
         || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
     assert_eq!(
         asked.len(),
-        5,
-        "the notes are read after the body refused to mark"
+        6,
+        "the notes are read after the body refused to mark, and the note's history"
     );
     assert_eq!(
         asked[4].path,

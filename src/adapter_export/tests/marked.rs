@@ -46,6 +46,9 @@ enum Asks {
     List(usize),
     Ticket(u64),
     Notes(u64, usize),
+    /// The edit history of a ticket's notes, asked of each note of ours
+    /// whatever its stamps (tehas-app/tehas-plugin-github#320).
+    Edits(u64),
 }
 
 impl Site {
@@ -130,11 +133,41 @@ impl Site {
                 });
                 page(notes.collect(), at)
             }
+            Asks::Edits(no) => {
+                // Composed, not recorded at GitHub: each note of ours on
+                // the ticket, never edited, on one page.
+                let ticket = self.tickets.iter().find(|(n, _)| *n == no);
+                let notes = &ticket.expect("a ticket").1;
+                let nodes: Vec<Value> = notes
+                    .iter()
+                    .filter(|(_, body)| body.contains("<!--"))
+                    .map(|(id, _)| {
+                        json!({"databaseId": id, "lastEditedAt": null, "editor": null,
+                            "userContentEdits": {"totalCount": 0, "nodes": []}})
+                    })
+                    .collect();
+                let edits = json!({"data": {"repository": {"issueOrPullRequest": {
+                    "__typename": "Issue",
+                    "comments": {"totalCount": nodes.len(),
+                        "pageInfo": {"hasNextPage": false, "endCursor": null},
+                        "nodes": nodes}}}}});
+                answered(200, &[], edits.to_string().as_bytes())
+            }
         }
     }
 }
 
 fn asks(request: &Outbound) -> Asks {
+    if request.path == "/graphql" {
+        let body: Value =
+            serde_json::from_slice(request.body.as_deref().expect("a body")).expect("JSON");
+        let no = &body["variables"]["number"];
+        let no = no
+            .as_u64()
+            .or_else(|| no.as_str().and_then(|n| n.parse().ok()));
+        let no = no.expect("the ticket's number");
+        return Asks::Edits(no);
+    }
     let page = request.query.iter().find(|(name, _)| name == "page");
     let page = page.map(|(_, at)| at.parse().expect("a page"));
     let no = request
@@ -176,7 +209,9 @@ fn search(
             return Err(Error::Spent);
         }
         let answer = site.answer(one);
-        then(&mut site, one, asked.iter().filter(|a| **a == one).count());
+        if !matches!(one, Asks::Edits(_)) {
+            then(&mut site, one, asked.iter().filter(|a| **a == one).count());
+        }
         answer
     };
     ANSWERING.with(|held| *held.borrow_mut() = Some(Box::new(answers)));
@@ -439,7 +474,10 @@ fn a_ticket_is_found_though_an_item_leaves_the_list_between_two_pages() {
     assert_eq!(got, found(&["7"]));
     let list = [1, 2, 1].map(Asks::List);
     assert_eq!(asked[..3], list);
-    assert_eq!(asked[3..], [Asks::Ticket(7), Asks::Notes(7, 1)]);
+    assert_eq!(
+        asked[3..],
+        [Asks::Ticket(7), Asks::Notes(7, 1), Asks::Edits(7)]
+    );
 }
 
 /// A ticket whose notes are not read whole, for they are too many or move
@@ -550,13 +588,15 @@ fn a_search_with_no_requests_left_is_no_not_there() {
     }
     let (got, _) = search(QUESTION, site(7, &[(8, 101)]), still);
     assert_eq!(got, found(&[]));
-    // Ticket 7 has the marker, and is before ticket 8 or after it.
-    for most in 3..9 {
+    // Ticket 7 has the marker, and is before ticket 8 or after it; the
+    // history of our note on it is one request more
+    // (tehas-app/tehas-plugin-github#320).
+    for most in 3..10 {
         let first = site(most, &[(7, 0), (8, 101)]).ours(7, QUESTION);
         let last = site(most, &[(8, 101), (7, 0)]).ours(7, QUESTION);
         let (got, _) = search(QUESTION, first, still);
         match most {
-            3 | 4 => is_unread(&got, "Cut"),
+            3..=5 => is_unread(&got, "Cut"),
             _ => assert_eq!(got, found(&["7"])),
         }
         let (got, asked) = search(QUESTION, last, still);
@@ -576,30 +616,33 @@ fn a_search_that_does_not_come_to_every_ticket_gives_no_part_of_them() {
             .ours(50, REPORT)
             .ours(7, REPORT)
     };
-    for most in 0..9 {
+    // The two notes of ours cost a history each
+    // (tehas-app/tehas-plugin-github#320).
+    for most in 0..11 {
         let (got, asked) = search(REPORT, site(most), still);
         is_unread(&got, "Cut");
         assert_eq!(asked.len(), most + 1);
     }
-    let (got, _) = search(REPORT, site(9), still);
+    let (got, _) = search(REPORT, site(11), still);
     assert_eq!(got, found(&["50", "7"]));
 }
 
 /// Tickets that count more notes than they list cost a search no more than
-/// others: with forty-nine of them it answers within the 99 requests a call
-/// has.
+/// others: with forty-eight of them, and the history of the one note of
+/// ours (tehas-app/tehas-plugin-github#320), it answers within the 99
+/// requests a call has.
 #[test]
 fn a_search_over_many_tickets_that_count_more_notes_than_they_list_has_an_answer() {
-    let many: Vec<_> = (100..149).map(|no| (no, 1)).collect();
+    let many: Vec<_> = (100..148).map(|no| (no, 1)).collect();
     let site = || Site {
         unlisted: 1,
         limit: Some(99),
         ..Site::of(&many)
     };
     let (got, asked) = search(REPORT, site(), still);
-    assert_eq!((got, asked.len()), (found(&[]), 99));
-    let (got, _) = search(REPORT, site().ours(148, REPORT), still);
-    assert_eq!(got, found(&["148"]));
+    assert_eq!((got, asked.len()), (found(&[]), 97));
+    let (got, asked) = search(REPORT, site().ours(147, REPORT), still);
+    assert_eq!((got, asked.len()), (found(&["147"]), 98));
 }
 
 /// The key of a project's marker names no ticket, though it reads like one
