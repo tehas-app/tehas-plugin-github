@@ -164,8 +164,9 @@ pub fn release_assets(
 /// of the blueprint, its revision the sum of its raw text, markers in, and
 /// its link the comment's own on that issue. Beside them, whether a
 /// comment of the page was touched (its `updated_at` moved from its
-/// `created_at`, or its text may name an approval, which an edit in the
-/// second it was written leaves unmoved): who edited such a comment is no
+/// `created_at`, or its text holds our marker syntax or may name an
+/// approval, which an edit in the second it was written leaves
+/// unmoved, [`may_be_edited`]): who edited such a comment is no
 /// word of this answer, so none is told here, and the caller decides
 /// what a touched page answers. `next` reads true when the Link header
 /// names a next page.
@@ -245,7 +246,7 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, bool, i64, wit_
         Some(body) => body.as_str()?,
     };
     let moved = updated != created;
-    let touched = moved || may_name_approval(raw, no);
+    let touched = may_be_edited(created, updated, raw) || may_name_approval(raw, no);
     let (body, markers) = read_markers_of(raw, Some(no));
     Some((
         number,
@@ -366,6 +367,17 @@ pub(crate) fn segment(v: &str) -> bool {
 /// (`approval::body_sum`).
 pub(crate) fn text_sum(raw: &str) -> String {
     tehas_core::sum::sha256_hex(raw.replace('\r', "").as_bytes())
+}
+
+/// Whether a comment's edit must be asked of the by-number walk: its
+/// `updated_at` moved from its `created_at`, or its text holds our
+/// marker syntax ([`crate::markers_edit::foreign_text`]). GitHub gives
+/// both stamps to the second, so an edit in the second the comment was
+/// made leaves them equal; equal stamps prove no text a program trusts
+/// unedited, and the walk's last edit and versions answer it
+/// (tehas-app/tehas-plugin-github#320).
+fn may_be_edited(created: i64, updated: i64, raw: &str) -> bool {
+    updated != created || crate::markers_edit::foreign_text(raw)
 }
 
 /// Whether a comment could name the approval of issue `no`, for any sum,
@@ -2304,7 +2316,7 @@ pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unre
             Some(user) => rest_account(user).ok_or(Unread::Malformed)?,
         };
         let (body_text, markers) = read_markers_of(raw, Some(no));
-        if updated != created {
+        if may_be_edited(created, updated, raw) {
             touched = true;
             touched_items.push((number, updated));
         }
@@ -2518,7 +2530,8 @@ pub fn notes_page(
 /// `conversation_of`): GitHub's issue-comment list of the same number,
 /// each comment's id its REST number, its text read through the marker
 /// reading and its markers beside it, its revision the sum of its raw
-/// text, its edited time where its `updated_at` moved, its raw text,
+/// text, its edited time where its `updated_at` moved or its text holds
+/// our marker syntax ([`may_be_edited`]), its raw text,
 /// and its link its own on that pull request's page. No edit history is
 /// asked: no reader of these judges an edit, and who edited a comment
 /// is no word the conversation tells. A body that is not a list of
@@ -2562,7 +2575,7 @@ pub fn conversation_page(
             author,
             editor: None,
             created,
-            edited: (updated != created).then_some(updated),
+            edited: may_be_edited(created, updated, raw).then_some(updated),
             body: body_text,
             markers,
             revision: text_sum(raw),

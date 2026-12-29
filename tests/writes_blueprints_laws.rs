@@ -1902,8 +1902,8 @@ fn a_comment_edit_at_a_stale_revision_is_a_conflict_with_no_patch() {
 /// `comments-by-id`, passed as `since`, edits the comment with one
 /// PATCH; a body changed since that read is `Conflict(Changed)` with no
 /// PATCH, whatever its update time says.
-/// The one comment of a by-id read, asked over a fake that holds just
-/// its `comments.get` answer (the touched walk of
+/// The one comment of a by-id read, asked over a fake that holds its
+/// `comments.get` answer and a walk that says it was never edited (the touched walk of
 /// tehas-app/tehas-plugin-github#133 rides this read, so it asks a
 /// host and no bare body).
 struct ByIdHost {
@@ -1916,6 +1916,26 @@ impl github_adapter::reads_rest::issue::Ask for ByIdHost {
         operation: &str,
         call: routes::Call,
     ) -> Result<github_adapter::reads_rest::issue::Answered, Outcome> {
+        if operation == "IssueCommentEdits" {
+            // The question's text holds a marker, so the walk is asked
+            // whatever its stamps (tehas-app/tehas-plugin-github#320); this
+            // composed answer says it was never edited.
+            let node = serde_json::json!({
+                "databaseId": QUESTION_ID.parse::<u64>().expect("a number"),
+                "lastEditedAt": null, "editor": null,
+                "userContentEdits": {"totalCount": 0, "nodes": []},
+            });
+            let page = serde_json::json!({"data": {"repository": {"issueOrPullRequest": {
+                "__typename": "Issue",
+                "comments": {"totalCount": 1,
+                    "pageInfo": {"hasNextPage": false, "endCursor": null},
+                    "nodes": [node]},
+            }}}});
+            return Ok(github_adapter::reads_rest::issue::Answered {
+                headers: Vec::new(),
+                body: page.to_string().into_bytes(),
+            });
+        }
         assert_eq!(
             operation, "comments.get",
             "the by-id read asks its one comment"
