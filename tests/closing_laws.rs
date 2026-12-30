@@ -4,6 +4,8 @@
 //! its expected answer from the factory's own laws (tehas-app/tehas-factory,
 //! the revision the plugin's parity reads).
 
+mod closing_before;
+
 use github_adapter::closing::{closes_issue, says_closes};
 
 /// The parity law of `closes_issue`: every case of the factory's
@@ -120,4 +122,106 @@ fn a_wide_space_before_the_closing_word_is_read_and_never_stops_the_reader() {
     assert!(!closes_issue("a\u{2003}unfixes #7", 7));
     assert!(!closes_issue("does\u{2003}not\u{2003}fix #7", 7));
     assert_eq!(says_closes("x\u{a0}fixes #7 and\u{2003}closes #8"), [7, 8]);
+}
+
+/// The reader that reads a text once answers what the one before it
+/// answered. Texts put together at
+/// random from what either of them looks at, each number of pieces, the
+/// same ones in each run.
+#[test]
+fn a_text_read_once_says_what_it_said_when_it_was_searched_for_each_reference() {
+    const PIECES: [&str; 40] = [
+        "#7",
+        "#8",
+        "#07",
+        "#0",
+        "#70",
+        "#",
+        "##7",
+        "#7x",
+        "#99999999999999999999999",
+        "#18446744073709551615",
+        "fix",
+        "Fixes",
+        "closes",
+        "RESOLVED",
+        "close",
+        "unfixes",
+        "not",
+        "no",
+        "never",
+        "don't",
+        "n't",
+        "nothing",
+        " ",
+        " ",
+        " ",
+        " ",
+        "  ",
+        "\n",
+        "\t",
+        ".",
+        ":",
+        ",",
+        ")",
+        "\u{a0}",
+        "\u{2003}",
+        "\u{3000}",
+        "\u{e9}",
+        "\u{130}",
+        "fixes #7",
+        " closes #8.",
+    ];
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = |most: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state >> 33).unwrap() % most
+    };
+    let mut named = 0;
+    for round in 0..200_000 {
+        let text: String = (0..=round % 14)
+            .map(|_| PIECES[next(PIECES.len())])
+            .collect();
+        let said = says_closes(&text);
+        assert_eq!(said, closing_before::says_closes(&text), "{text:?}");
+        for issue in [0, 7, 8, 70] {
+            let closes = closes_issue(&text, issue);
+            let before = closing_before::closes_issue(&text, issue);
+            assert_eq!(closes, before, "{text:?} closes #{issue}");
+        }
+        named += usize::from(!said.is_empty());
+    }
+    assert!(named > 10_000, "only {named} of the texts close anything");
+}
+
+/// The processor time of this thread, in seconds: other programs do not
+/// lengthen it.
+fn spent() -> f64 {
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    let nanos: f64 = stat.split(' ').next().unwrap().parse().unwrap();
+    nanos / 1e9
+}
+
+/// A text of the largest size that the site takes is read within the bound.
+/// A short one first, so that a reader that does not keep it is red soon.
+#[test]
+fn a_text_of_the_largest_size_is_read_in_time() {
+    for size in [4_000, 65_536] {
+        let word = "x".repeat(size - 20);
+        for text in [
+            "#7.".repeat(size / 3),
+            "#7 ".repeat(size / 3),
+            "fixes #7.".repeat(size / 9),
+            format!("{word}.#7.#8.#9"),
+            format!("fix{}#7 #7", " ".repeat(size - 20)),
+        ] {
+            let begun = spent();
+            says_closes(&text);
+            let took = spent() - begun;
+            let front: String = text.chars().take(12).collect();
+            assert!(took < 1.0, "{front:?}, {size} signs: {took} s");
+        }
+    }
 }
