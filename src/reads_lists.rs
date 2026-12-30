@@ -557,7 +557,8 @@ pub fn narrowed_list<A: Ask>(
 /// another project than `project` is the inconsistent word; a hit's
 /// parent is answered held to the hit's own repository. Past the
 /// ten-page cap without one more kept than the wanted the walk cannot
-/// tell whether more stands, and reads the inconsistent word.
+/// tell whether more stands, and reads the inconsistent word. A walk that
+/// ends short of the search's own count is inconsistent too.
 ///
 /// A filter of any of many marks whose string is too long for the site is
 /// asked in several searches ([`recent_searches`]). The newest of all its
@@ -727,6 +728,13 @@ fn recent_of<A: Ask>(
         }
         if !page.page.more {
             if front_moved(host, filter, &front, &q)? {
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            // A shifted search can move one page's edge past a hit without
+            // repeating a number. The count still names every hit the walk
+            // needed to read, so a short unique set is inconsistent.
+            let read = overlap.len() + seen.len();
+            if total.is_some_and(|want| want != read as u64) {
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }
             return Ok(wit_site::TookTicketDigest {

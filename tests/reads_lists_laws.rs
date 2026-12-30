@@ -930,6 +930,37 @@ fn a_walked_search_whose_count_moved_between_its_pages_is_inconsistent() {
     assert_eq!(host.asked_count(), 3, "the walk ends at the moved count");
 }
 
+/// A hit that leaves the search between pages can move the next page's
+/// edge past an unseen hit. The count then disagrees with the hits the
+/// walk actually read, so the answer is not whole.
+#[test]
+fn a_recent_walk_that_skips_a_page_edge_hit_is_inconsistent() {
+    let first = first_page(true, vec![hit(21, &at(5), &[]), hit(22, &at(4), &[])]);
+    let mut host = Fake::default()
+        .with(SEARCH_ISSUES, first.clone())
+        .with(
+            SEARCH_ISSUES_PAGE,
+            search_page(
+                Some(4),
+                false,
+                None,
+                vec![hit(22, &at(4), &[]), hit(23, &at(3), &[])],
+            ),
+        )
+        .with(SEARCH_ISSUES, first);
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        5,
+    );
+    assert_eq!(
+        outcome.err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "the unseen edge hit makes the read inconsistent"
+    );
+}
+
 /// `more` is told from kept past the wanted, never from a page word
 /// alone: pages that end short of the wanted answer without more.
 #[test]
@@ -1003,7 +1034,7 @@ fn a_walked_hit_answers_its_parent_held_to_its_own_repository() {
         .with(
             SEARCH_ISSUES_PAGE,
             search_page(
-                Some(3),
+                Some(4),
                 false,
                 None,
                 vec![hit(22, &at(4), &[]), here_parent, far_parent],
