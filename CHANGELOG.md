@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## v2.2.0-beta.2 (2027-01-01)
+
+The second beta of the plugin line for tehas 2.4. The closing words and the markers in a text are each read in one pass over it, and what the plugin answers is the same. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. For test hosts only.
+
+### Changes
+
+Coming from v2.2.0-beta.1:
+
+- The closing words in the text of a pull request, such as `Fixes #7`, are read in one pass over the text. What the plugin answers is the same as before.
+- The markers in a text are found in one pass over it. What the plugin reads and answers is the same as before.
+
+### Adopter action
+
+- **Wait for the tehas release that names this version.** There is nothing to install: the tehas that takes it up pins it itself. The GitHub App needs no new permission.
+- Behind an industry, update the industry first, then the factories behind it.
+
+### Known issues
+
+- The known issues of v2.2.0-beta.1 stand here too.
+
 ## v2.2.0-beta.1 (2026-12-29)
 
 The first beta of the plugin line for tehas 2.4. The open work is asked for by label, so a project with many open issues can be read. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. For test hosts only.
