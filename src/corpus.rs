@@ -123,7 +123,7 @@ pub fn document(name: &str) -> Option<&'static Operation> {
 /// recorded corpus, so no build of the component reads this; the corpus
 /// test of `tests/` holds each entry's text to its own name with it.
 pub fn operation(text: &str) -> Result<String, String> {
-    let mut depth: i64 = 0;
+    let mut brackets: Vec<char> = Vec::new();
     let mut heads: Vec<String> = vec![String::new()];
     let mut chars = text.chars();
     let mut in_string = false;
@@ -142,22 +142,24 @@ pub fn operation(text: &str) -> Result<String, String> {
             '"' => in_string = true,
             '#' => return Err("a comment".to_string()),
             '{' | '(' => {
-                if depth == 0 && c == '{' {
+                if brackets.is_empty() && c == '{' {
                     heads.push(String::new());
                 }
-                depth += 1;
+                brackets.push(c);
             }
             '}' | ')' => {
-                depth -= 1;
-                if depth < 0 {
-                    return Err("a bracket closes that never opened".to_string());
+                let expected = if c == '}' { '{' } else { '(' };
+                match brackets.pop() {
+                    Some(open) if open == expected => {}
+                    Some(_) => return Err("a bracket closes another kind".to_string()),
+                    None => return Err("a bracket closes that never opened".to_string()),
                 }
             }
-            _ if depth == 0 => heads.last_mut().map_or((), |h| h.push(c)),
+            _ if brackets.is_empty() => heads.last_mut().map_or((), |h| h.push(c)),
             _ => {}
         }
     }
-    if in_string || depth != 0 {
+    if in_string || !brackets.is_empty() {
         return Err("text that does not close".to_string());
     }
     // `heads` holds the words before each selection at the top, and the
@@ -243,6 +245,8 @@ mod tests {
             "query A { a } junk",
             "query A { a ",
             "query A { a } }",
+            "query A{)",
+            "query A{a)",
             "query A { a # c\n }",
             "query 1A { a }",
             "query A-b { a }",
