@@ -332,3 +332,48 @@ fn the_reader_blanks_at_least_the_older_byte_count_reading() {
         }
     }
 }
+
+/// The processor time of this thread, in seconds: other programs do
+/// not lengthen it.
+fn spent() -> f64 {
+    let stat = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    stat.split(' ').next().unwrap().parse::<f64>().unwrap() / 1e9
+}
+
+/// Texts of the largest size that the site takes are read within the
+/// bound, whatever marks stand in them.
+#[test]
+fn the_markers_of_a_text_of_the_largest_size_are_read_in_time() {
+    const MOST: usize = 65_536;
+    let many = |piece: &str| piece.repeat(MOST / piece.len());
+    let half = |a: &str, b: &str| {
+        format!(
+            "{}{}",
+            a.repeat(MOST / 2 / a.len()),
+            b.repeat(MOST / 2 / b.len())
+        )
+    };
+    for text in [
+        many("<!-- tehas:x\n"),
+        many("<!--tehas:x-->"),
+        many("<!-- tehas:x -->\n"),
+        many(" tehas:park issue=7"),
+        many("<!-- tehas:last-attempt issue=7 -->\n"),
+        many("<!-- tehas-om x"),
+        half("<!-- tehas-om fingerprint=0", " ") + "-->",
+        half("> \n\n", "<!-- tehas:x\n"),
+        half("> \n\n", " tehas:park issue=7\n"),
+        many(" \n"),
+        many("`a` b\n\n"),
+        many("=<!--tehas:park\r"),
+        half("-->", "<!--tehas:x\n"),
+    ] {
+        let begun = spent();
+        reads_rest::read_markers_of(&text, Some(7));
+        reads_rest::others_of(&text, 7);
+        reads_rest::live_text(&text);
+        let took = spent() - begun;
+        let front: String = text.chars().take(24).collect();
+        assert!(took < 0.5, "{front:?}: {took} s");
+    }
+}

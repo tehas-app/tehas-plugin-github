@@ -1022,12 +1022,13 @@ pub fn others_of(body: &str, item: u64) -> Vec<(usize, usize)> {
 /// ([`signed`]) blanks at least what the factory's reading blanks.
 /// Blanking more only adds a closing line, which is harmless
 /// (open.rs:139-144); blanking less could drop one.
-pub(crate) fn live_text(body: &str) -> String {
+pub fn live_text(body: &str) -> String {
     let mut gone = dead(body, &lines(body));
     gone.extend(signed(body));
+    let gone = merged(gone);
     body.char_indices()
         .map(|(at, c)| {
-            if c != '\n' && gone.iter().any(|(s, e)| (*s..*e).contains(&at)) {
+            if c != '\n' && within(&gone, at) {
                 ' '
             } else {
                 c
@@ -1158,7 +1159,7 @@ fn indent(raw: &str) -> (usize, usize) {
 /// a paragraph. The safe reading, as the factory has it: a marker that
 /// may be code is no marker.
 fn dead(body: &str, lines: &[Line]) -> Vec<(usize, usize)> {
-    shade(body, lines).0
+    merged(shade(body, lines).0)
 }
 
 /// Where `body` holds code for sure, as a writer may take it
@@ -1345,9 +1346,51 @@ fn pairs(body: &str, from: usize, to: usize, out: &mut Vec<(usize, usize)>) {
     }
 }
 
-/// Whether the reading finds any byte at `at` inside one of `ranges`.
+/// The same places as `ranges` in ranges that stand in order and apart, as
+/// [`within`] asks them.
+fn merged(mut ranges: Ranges) -> Ranges {
+    ranges.retain(|(s, e)| s < e);
+    ranges.sort_unstable();
+    let mut out: Ranges = Vec::with_capacity(ranges.len());
+    for (s, e) in ranges {
+        match out.last_mut() {
+            Some((_, end)) if s <= *end => *end = e.max(*end),
+            _ => out.push((s, e)),
+        }
+    }
+    out
+}
+
+/// Whether `at` stands inside one of `ranges`, which stand in order and
+/// apart ([`merged`]).
 fn within(ranges: &[(usize, usize)], at: usize) -> bool {
-    ranges.iter().any(|(s, e)| (*s..*e).contains(&at))
+    let next = ranges.partition_point(|(_, e)| *e <= at);
+    ranges.get(next).is_some_and(|(s, _)| *s <= at)
+}
+
+/// The line that `at` stands in, its line end with it.
+fn line_at(lines: &[Line], at: usize) -> Option<Line> {
+    let next = lines.partition_point(|l| l.next <= at);
+    lines.get(next).copied().filter(|l| l.start <= at)
+}
+
+/// The lines of a text that close a block, in order, by the row's close.
+fn shuts(body: &str, lines: &[Line]) -> Vec<(&'static str, Vec<Line>)> {
+    let of = |close: &'static str| {
+        let is_close = |l: &&Line| &body[l.start..l.end] == close;
+        (close, lines.iter().filter(is_close).copied().collect())
+    };
+    ROWS.iter().filter_map(|row| row.close).map(of).collect()
+}
+
+/// Where each `-->` of a text stands, in order.
+fn closes(body: &str) -> Vec<usize> {
+    body.match_indices("-->").map(|(at, _)| at).collect()
+}
+
+/// The first of `closes`, places in order, at `from` or behind it.
+fn close_from(closes: &[usize], from: usize) -> Option<usize> {
+    closes.get(closes.partition_point(|at| *at < from)).copied()
 }
 
 /// One marker found: where it stands, what to take out of the text, the
@@ -1363,6 +1406,10 @@ struct Found {
 /// row: badly wrapped is `Unreadable` of the kind and never dropped.
 fn wrapped(body: &str, lines: &[Line], dead: &[(usize, usize)], item: Option<u64>) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
+    let closes = closes(body);
+    let shuts = shuts(body, lines);
+    let feeds: Vec<usize> = body.match_indices('\n').map(|(at, _)| at).collect();
+    let mut told = None;
     let mut covered = 0;
     for (at, open) in body.match_indices("<!--") {
         if at < covered || within(dead, at) {
@@ -1376,26 +1423,22 @@ fn wrapped(body: &str, lines: &[Line], dead: &[(usize, usize)], item: Option<u64
         {
             continue;
         }
-        let word = &rest[OURS.len()..];
+        let line = line_at(lines, at).unwrap_or(Line {
+            start: at,
+            end: body.len(),
+            next: body.len(),
+        });
+        let close = close_from(&closes, at + open.len()).map(|i| i + 3);
+        let word = body.len() - rest.len() + OURS.len();
+        // No further than the close: what stands behind it is another's.
+        let word = &body[word..close.map_or(body.len(), |end| end - 3)];
         let word = &word[..word.find(char::is_whitespace).unwrap_or(word.len())];
-        let word = word.split("-->").next().unwrap_or_default();
-        let line = lines
-            .iter()
-            .copied()
-            .find(|l| (l.start..l.next).contains(&at))
-            .unwrap_or(Line {
-                start: at,
-                end: body.len(),
-                next: body.len(),
-            });
-        let close = after.find("-->").map(|i| at + open.len() + i + 3);
-        let fields = &rest[OURS.len() + word.len()..];
-        let fields = fields.split("-->").next().unwrap_or_default();
-        let fields = match close {
-            Some(_) => fields,
-            None => fields.lines().next().unwrap_or_default(),
+        let from = body.len() - rest.len() + OURS.len() + word.len();
+        let to = match close {
+            Some(end) => end - 3,
+            None => close_from(&feeds, from).unwrap_or(body.len()),
         };
-        if foreign(word, fields, item) {
+        if foreign_at(body, (from, to), word, item, &mut told) {
             // Another item's marker: no marker of this text, its words
             // kept, and no bare marker looked for inside it.
             covered = close.unwrap_or(line.end.max(at + open.len()));
@@ -1443,10 +1486,9 @@ fn wrapped(body: &str, lines: &[Line], dead: &[(usize, usize)], item: Option<u64
                     let values = fields_of(row, whole);
                     let block = row.close.and_then(|close| {
                         let alone = &body[line.start..line.end] == whole;
-                        let shut = lines
-                            .iter()
-                            .find(|l| l.start >= line.next && &body[l.start..l.end] == close)?;
-                        alone.then_some(*shut)
+                        let (_, shuts) = shuts.iter().find(|(word, _)| *word == close)?;
+                        let next = shuts.partition_point(|l| l.start < line.next);
+                        shuts.get(next).copied().filter(|_| alone)
                     });
                     let note = block.map(|shut| {
                         let held = &body[line.next..shut.start];
@@ -1588,16 +1630,17 @@ fn unreadable_project(name: &str) -> wit_site::Marker {
 /// taken out of the text.
 fn fingerprints(body: &str, lines: &[Line], dead: &[(usize, usize)]) -> Vec<Found> {
     let open = format!("{OPEN}{OM_WORD} ");
+    let closes = closes(body);
     let mut out = Vec::new();
     for (at, _) in body.match_indices(&open) {
         if within(dead, at) {
             continue;
         }
-        let Some(line) = lines.iter().find(|l| (l.start..l.end).contains(&at)) else {
+        let Some(line) = line_at(lines, at).filter(|l| at < l.end) else {
             continue;
         };
-        let rest = &body[at + open.len()..line.end];
-        let Some(close) = rest.find("-->") else {
+        let from = at + open.len();
+        let Some(close) = close_from(&closes, from).filter(|c| c + 3 <= line.end) else {
             out.push(Found {
                 at,
                 span: None,
@@ -1606,18 +1649,19 @@ fn fingerprints(body: &str, lines: &[Line], dead: &[(usize, usize)]) -> Vec<Foun
             });
             continue;
         };
-        let end = at + open.len() + close + "-->".len();
-        let print = rest[..close]
-            .trim_end()
+        let end = close + "-->".len();
+        let inner = &body[from..close];
+        let print = inner
             .strip_prefix(OM_FINGERPRINT)
             .and_then(|r| r.strip_prefix('='))
-            .filter(|v| {
-                v.len() == 16
-                    && v.bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            .and_then(|r| {
+                // Its sixteen signs, and nothing but white space behind them.
+                let (print, rest) = r.split_at_checked(16)?;
+                let is_hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+                (print.bytes().all(is_hex) && rest.trim_start().is_empty()).then_some(print)
             });
         let marker = match print {
-            Some(v) if rest[..close].ends_with(' ') => {
+            Some(v) if inner.ends_with(' ') => {
                 let word = format!("{OM_FINGERPRINT}={v}");
                 crate::markers_edit::key_ok(&word).then(|| {
                     wit_site::Marker::Project(wit_out::MarkerProject {
@@ -1667,22 +1711,64 @@ fn asked(inner: &str) -> Option<wit_site::Marker> {
 /// `name=value` words, the value a blueprint number. The 1.x word of the
 /// millwright goes by the millwright's row. The factory's `foreign`.
 fn foreign(word: &str, fields: &str, item: Option<u64>) -> bool {
-    let Some(item) = item else {
-        return false;
-    };
+    foreign_at(fields, (0, fields.len()), word, item, &mut None)
+}
+
+/// What the last look at the words behind a marker said, and the place in
+/// the text where it stopped.
+struct Told {
+    field: &'static str,
+    until: usize,
+    is_foreign: bool,
+}
+
+/// `foreign` for the fields that stand in `body` between `from` and `to`.
+/// Open wrappers can share the end of their fields: one that begins before
+/// the place where the last look stopped gets the answer of that look.
+fn foreign_at(
+    body: &str,
+    (from, to): (usize, usize),
+    word: &str,
+    item: Option<u64>,
+    told: &mut Option<Told>,
+) -> bool {
     let row = row_of(word).or_else(|| {
         word.eq_ignore_ascii_case(OLD_MILLWRIGHT)
             .then(|| ROWS.iter().find(|r| r.kind == Kind::Millwright))
             .flatten()
     });
-    let Some(field) = row.and_then(|r| r.fields.iter().find(|f| f.rule == Rule::Blueprint)) else {
+    let field = row.and_then(|r| r.fields.iter().find(|f| f.rule == Rule::Blueprint));
+    let (Some(item), Some(field)) = (item, field) else {
         return false;
     };
-    fields
-        .split_whitespace()
-        .take_while(|t| t.contains('='))
-        .filter_map(|t| t.strip_prefix(field.name)?.strip_prefix('='))
-        .any(|v| fits(&Rule::Blueprint, v) && v.parse::<u64>().is_ok_and(|n| n != item))
+    let field = field.name;
+    if let Some(told) = told.as_ref().filter(|t| t.field == field && from < t.until) {
+        return told.is_foreign;
+    }
+    let is_another = |word: &str| {
+        word.strip_prefix(field)
+            .and_then(|v| v.strip_prefix('='))
+            .is_some_and(|v| fits(&Rule::Blueprint, v) && v.parse::<u64>().is_ok_and(|n| n != item))
+    };
+    let mut until = from;
+    let is_foreign = loop {
+        let rest = body[until..to].trim_start();
+        until = to - rest.len();
+        let word = &rest[..rest.find(char::is_whitespace).unwrap_or(rest.len())];
+        if !word.contains('=') {
+            break false;
+        }
+        if is_another(word) {
+            break true;
+        }
+        until += word.len();
+    };
+    *told = Some(Told {
+        field,
+        until,
+        is_foreign,
+    });
+    is_foreign
 }
 
 /// The values of a wrapped marker that is exactly its row's form, None
@@ -1698,9 +1784,13 @@ fn fields_of<'a>(row: &Row, whole: &'a str) -> Option<Vec<(&'a str, &'a str)>> {
 /// The fields after a kind's word, each one space and `name=value`, in
 /// the row's order, an optional one left out or in its place.
 fn values<'a>(row: &Row, inner: &'a str) -> Option<Vec<(&'a str, &'a str)>> {
+    // One word more than the row has fields is one too many, and says so
+    // without the rest of the line.
     let mut tokens = match inner {
         "" => Vec::new(),
-        _ => inner.strip_prefix(' ')?.split(' ').collect(),
+        _ => (inner.strip_prefix(' ')?.split(' '))
+            .take(row.fields.len() + 1)
+            .collect(),
     }
     .into_iter()
     .peekable();
@@ -1877,7 +1967,7 @@ fn bare(
     wrapped: &[Found],
     item: Option<u64>,
 ) -> Vec<Found> {
-    let shadows: Vec<(usize, usize)> = wrapped.iter().map(|f| f.shadow).collect();
+    let shadows = merged(wrapped.iter().map(|f| f.shadow).collect());
     let mut out = Vec::new();
     for l in lines {
         let text = &body[l.start..l.end];
@@ -1976,18 +2066,23 @@ fn without(body: &str, lines: &[Line], spans: &[(usize, usize)]) -> String {
         return body.to_string();
     }
     let mut out = String::with_capacity(body.len());
+    let mut next = 0;
+    let mut cut: Vec<(usize, usize)> = Vec::new();
     for l in lines {
-        let cut: Vec<&(usize, usize)> = spans
-            .iter()
-            .filter(|(s, e)| *s < l.next && *e > l.start)
-            .collect();
+        // The spans begin in order, and one can end behind one that began
+        // later: those that reach into this line, in their order.
+        cut.retain(|(_, e)| *e > l.start);
+        while let Some(span) = spans.get(next).filter(|(s, _)| *s < l.next) {
+            next += 1;
+            cut.extend(Some(*span).filter(|(_, e)| *e > l.start));
+        }
         if cut.is_empty() {
             out.push_str(&body[l.start..l.next]);
             continue;
         }
         let mut kept = String::new();
         let mut from = l.start;
-        for (s, e) in cut {
+        for (s, e) in &cut {
             let stop = (*s).min(l.end);
             if stop > from {
                 kept.push_str(&body[from..stop]);
@@ -2621,4 +2716,122 @@ fn pull_pair(url: &str, html: &str, no: u64, tail: &str) -> bool {
     }
     let page = format!("https://github.com/{owner}/{name}/pull/{no}{tail}");
     html.eq_ignore_ascii_case(&page) && web_link(html)
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    /// What is asked of a sorted list by halves is what a look at each of
+    /// its members says, at every place of texts put together at random.
+    #[test]
+    fn a_place_is_found_by_halves_as_by_a_look_at_each() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |most: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state >> 33).unwrap() % most
+        };
+        let shut = "<!-- /tehas:last-attempt -->";
+        let pieces = [
+            "\n", "\r\n", "\r", "a", "-->", "--->", "<!--", "é", shut, "\n",
+        ];
+        for _ in 0..3_000 {
+            let body: String = (0..next(20)).map(|_| pieces[next(pieces.len())]).collect();
+            let ranges: Ranges = (0..next(8))
+                .map(|_| (next(body.len() + 1), next(body.len() + 1)))
+                .collect();
+            let (lines, closes) = (lines(&body), closes(&body));
+            let (sorted, shuts) = (merged(ranges.clone()), shuts(&body, &lines));
+            for at in 0..=body.len() {
+                let each = ranges.iter().any(|(s, e)| (*s..*e).contains(&at));
+                assert_eq!(within(&sorted, at), each, "{ranges:?} at {at}");
+                let line = lines.iter().find(|l| (l.start..l.next).contains(&at));
+                let found = line_at(&lines, at).map(|l| l.start);
+                assert_eq!(found, line.map(|l| l.start), "{body:?} at {at}");
+                let close = body.get(at..).and_then(|rest| rest.find("-->"));
+                if body.is_char_boundary(at) {
+                    let found = close_from(&closes, at);
+                    assert_eq!(found, close.map(|i| at + i), "{body:?} at {at}");
+                }
+            }
+            let each: Vec<usize> = (lines.iter())
+                .filter(|l| &body[l.start..l.end] == shut)
+                .map(|l| l.start)
+                .collect();
+            let found: Vec<usize> = shuts[0].1.iter().map(|l| l.start).collect();
+            assert_eq!((shuts[0].0, found), (shut, each), "{body:?}");
+        }
+    }
+
+    /// The answer that is kept from the last look is the one that a new
+    /// look gives, at every place where the fields of a marker can begin.
+    #[test]
+    fn a_look_that_is_kept_says_what_a_new_one_says() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |most: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state >> 33).unwrap() % most
+        };
+        let pieces = [
+            " ",
+            "\r",
+            "\n",
+            " issue=7",
+            " issue=8",
+            " issue=08",
+            " a=b",
+            " =",
+            " a",
+            "é=",
+            "issue=9",
+        ];
+        let mut said = [0, 0];
+        for _ in 0..20_000 {
+            let body: String = (0..next(14)).map(|_| pieces[next(pieces.len())]).collect();
+            let mut told = None;
+            for (from, _) in body.match_indices(char::is_whitespace) {
+                let to = body[from..].find('\n').map_or(body.len(), |i| from + i);
+                let word = ["park", "PARK", "blocked", "none"][next(4)];
+                let is_ours = word.eq_ignore_ascii_case("park");
+                let each = (body[from..to].split_whitespace())
+                    .take_while(|w| w.contains('='))
+                    .any(|w| matches!(w.strip_prefix("issue="), Some("8" | "9")));
+                let found = foreign_at(&body, (from, to), word, Some(7), &mut told);
+                assert_eq!(found, is_ours && each, "{word} in {body:?} at {from}");
+                said[usize::from(found)] += 1;
+            }
+        }
+        assert!(said.iter().all(|n| *n > 1_000), "{said:?}");
+    }
+
+    /// A marker with one word more than its row has fields is none that
+    /// reads, wrapped or bare.
+    #[test]
+    fn a_word_too_many_is_no_marker_that_reads() {
+        let read = |text: &str| format!("{:?}", read_markers_of(text, Some(7)).1);
+        for (front, end) in [("<!-- ", " -->"), ("", "")] {
+            let good = read(&format!("{front}tehas:blocked by=3{end}"));
+            let long = read(&format!("{front}tehas:blocked by=3 x{end}"));
+            assert_ne!(good, long, "{front}");
+            let is_none = long.contains("Unreadable") || long.contains("read: None");
+            assert!(is_none && !good.contains("read: None"), "{good} {long}");
+        }
+    }
+
+    /// A block goes out of the text with every line of it, one with a
+    /// marker of another kind inside too.
+    #[test]
+    fn a_block_goes_with_each_of_its_lines() {
+        let block = |inner: &str| {
+            format!("before\n<!-- tehas:last-attempt issue=7 -->\none\n{inner}\ntwo\n<!-- /tehas:last-attempt -->\nafter")
+        };
+        for inner in ["", "x", "<!-- tehas-om x -->", "a <!-- tehas-om x --> b"] {
+            let (text, _) = read_markers_of(&block(inner), Some(7));
+            assert_eq!(text, "before\nafter", "{inner}");
+        }
+    }
 }
