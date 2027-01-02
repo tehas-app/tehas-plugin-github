@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## v2.2.0-rc.1 (2027-01-02)
+
+The first release candidate of the plugin for tehas 2.4. The open work is asked for by label, so a project with many open issues can be read, and more reads ask GitHub who last edited a comment that holds a marker. This release is published only after every Kani proof has passed on its commit. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. This section is for a reader who comes from v2.1.0: what is new since then, and known issues.
+
+### Changes
+
+Coming from v2.2.0-beta.2:
+
+- Only the version and the changelog change. The plugin does what v2.2.0-beta.2 does.
+
+Coming from v2.1.0:
+
+- A comment that holds a marker and is edited in the second it was made is read as edited, with its editor, in the reads of a blueprint's comments, of a comment by its number and of a pull request's conversation. GitHub gives both times of a comment only to the second, so after such an edit they are equal. In these reads the plugin now asks GitHub for the edit history of every comment that holds a marker. Where that history cannot say who wrote the text, the read is refused, and the text is never taken as its author's. A read with such a comment costs one more request (tehas-app/tehas-plugin-github#320).
+- The search for a ticket by its marker asks for the edit history of every note of the factory's own that holds the marker, also where the two times of the note are equal. A note edited in its own second by an account below triage no longer marks the ticket. Each such note costs the search one more request, so a call that searched 49 tickets with such a note within its 99 requests now runs out at 48 (tehas-app/tehas-plugin-github#320).
+- In the edit history of a comment by its number, a comment with a marker and equal times that the history does not hold is now refused as unsupported, where before it was told as inconsistent (tehas-app/tehas-plugin-github#320).
+- A read of many comments by their numbers, each with a marker and equal times, reaches the cut sooner, at about the 50th comment, since each needs its edit history. Before, only edited comments cost that (tehas-app/tehas-plugin-github#320).
+- The board's read of the open work, where it is asked for the tickets that carry any of several marks, gives those labels to GitHub in its question. GitHub answers with the issues that carry one of them, and the plugin still checks each. Before, every open issue was read, 25 to a request, and those without a label were left out afterwards: of 1000 open issues with ten to find, that took 40 requests, and now takes one. This holds where the ask takes events and open pull requests, as the factory's poll does, and names twenty labels at most. Every other ask is made as before (tehas-app/tehas-factory#6108).
+- Two stored queries are new, `OpenWorkEventsChangesCountedMarked` and `OpenWorkEventsChangesNotesCountedMarked`. Behind an industry, update the industry first. A tehas that does not know them refuses a read that asks for any of several marks with events and open pull requests, so it has to take up this version itself (tehas-app/tehas-factory#6108).
+- The closing words in the text of a pull request, such as `Fixes #7`, and the markers in a text are each read in one pass over it. What the plugin answers is the same as before.
+
+### Adopter action
+
+- **Wait for the tehas release that names this version.** There is nothing to install: the tehas that takes it up pins it itself. The GitHub App needs no new permission.
+- Behind an industry, update the industry first, then the factories behind it.
+
+### Known issues
+
+- **A comment that somebody else edits in the second it was made can still count as its writer's own** (tehas-app/tehas-plugin-github#320). GitHub gives the times of a comment only to the second, so such an edit does not show in them. It holds for a comment with no marker of tehas in it, such as your reply to a question of the factory: a changed reply could make another choice in your name, for example that a parked issue is tried again. It holds too for a comment with a marker where tehas reads the notes of a ticket, as it does for an issue with more than a hundred comments. Only an account or an app that may edit the comments of others can do it, so one with write access to the repository. Give that access only to those you trust with the factory. If tehas acts on a reply that you did not write so, look at the edit history of that comment at GitHub.
+- An ask of the open work by label that is of another shape, or names more than twenty labels, still reads every open ticket. Its answer is right (tehas-app/tehas-plugin-github#421).
+- The two new stored queries were asked at GitHub with a person's sign-in, and each was answered. With the app's own sign-in GitHub has answered `OpenWorkEventsChangesCountedMarked`, which the factory's poll asks. `OpenWorkEventsChangesNotesCountedMarked` has not been asked that way yet.
+- The known issues of v2.1.0 stand here too. The one on a comment that is edited in the second it was made is the first line above, as far as it still holds.
+
 ## v2.2.0-beta.2 (2027-01-01)
 
 The second beta of the plugin line for tehas 2.4. The closing words and the markers in a text are each read in one pass over it, and what the plugin answers is the same. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. For test hosts only.
