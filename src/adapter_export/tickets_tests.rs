@@ -2390,6 +2390,126 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
     assert_eq!(took.items[1].edited, Some(1_795_169_400));
 }
 
+/// A marked note whose two REST stamps are equal still has its edit
+/// history asked. An edit in that same second is told with its editor,
+/// not as the note's author (tehas-app/tehas-plugin-github#320).
+#[test]
+fn notes_ask_the_history_of_a_marked_note_with_equal_stamps() {
+    let at = "2026-11-20T00:10:00Z";
+    let editor = marked_person("octo-stranger", 888);
+    let version = json!({"editedAt": at, "deletedAt": null, "diff": MARKED_WORDS,
+        "editor": editor.clone()});
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(NOTE, MARKED_WORDS, false, false)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(NOTE, Some(at), Some(editor), vec![version])],
+                    false,
+                    None,
+                ),
+            ),
+        ],
+        || {
+            Tickets::default().notes(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Whole(10),
+            )
+        },
+    );
+    assert_eq!(asked.len(), 2, "the marked note's history is asked");
+    let took = got.expect("the marked note's edit");
+    let item = &took.items[0];
+    assert_eq!(
+        item.editor.as_ref().map(|editor| editor.login.as_str()),
+        Some("octo-stranger")
+    );
+    assert_eq!(item.edited, crate::reads_rest::epoch(at));
+}
+
+/// A marked note with equal stamps and no edit in its history is really
+/// unedited. The history clears the provisional edited stamp; its marker
+/// stays with the text (tehas-app/tehas-plugin-github#320).
+#[test]
+fn notes_leave_a_marked_note_without_an_edit_unedited() {
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(NOTE, MARKED_WORDS, false, false)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(vec![note_node(NOTE, None, None, Vec::new())], false, None),
+            ),
+        ],
+        || {
+            Tickets::default().notes(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Whole(10),
+            )
+        },
+    );
+    assert_eq!(asked.len(), 2, "the marked note's history is asked");
+    let took = got.expect("the unedited marked note");
+    let item = &took.items[0];
+    assert!(item.editor.is_none());
+    assert!(item.edited.is_none(), "the history says never edited");
+    assert!(!item.markers.is_empty(), "an unedited marker stays");
+}
+
+/// Where the history names no editor, the text may be read but its markers
+/// may not be trusted. The note is given without its markers
+/// (tehas-app/tehas-plugin-github#320).
+#[test]
+fn notes_strip_markers_of_a_marked_note_with_no_named_editor() {
+    let at = "2026-11-20T00:10:00Z";
+    let version = json!({"editedAt": at, "deletedAt": null, "diff": MARKED_WORDS,
+        "editor": null});
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(NOTE, MARKED_WORDS, false, false)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(NOTE, Some(at), None, vec![version])],
+                    false,
+                    None,
+                ),
+            ),
+        ],
+        || {
+            Tickets::default().notes(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Whole(10),
+            )
+        },
+    );
+    assert_eq!(asked.len(), 2, "the marked note's history is asked");
+    let took = got.expect("the text without its markers");
+    let item = &took.items[0];
+    assert!(item.markers.is_empty(), "no editor vouches for a marker");
+    assert!(
+        item.editor
+            .as_ref()
+            .is_none_or(|editor| editor.id.is_none()),
+        "no numbered editor is named"
+    );
+}
+
 // ------------------------------------------- the windows last
 //
 // The last windows ask the walked documents, whose pages the component

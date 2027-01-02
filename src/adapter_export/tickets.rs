@@ -1130,11 +1130,12 @@ fn notes_count_call(number: u64) -> Call {
     }
 }
 
-/// The notes page answers its edited items their editors: the notes the
-/// page says were edited (their `updated_at` moved from their
-/// `created_at`) are looked up in one walk of the by-number document, the
-/// component carrying the cursor until the database id of each has
-/// answered. An unedited note asks nothing and answers unedited. A
+/// The notes page answers its potentially edited items their editors: the
+/// notes the page says were edited (their `updated_at` moved from their
+/// `created_at`, or their text holds a marker with equal stamps) are looked
+/// up in one walk of the by-number document, the component carrying the
+/// cursor until the database id of each has answered. An unedited note asks
+/// nothing and answers unedited. A
 /// question that fails, and pages past [`EDITS_PAGES`], leave the notes
 /// still waiting as the page itself answered them, edited at their time
 /// with no editor named; once the walk asks for smaller pages
@@ -1156,7 +1157,10 @@ fn fill_editors(
         .iter()
         .enumerate()
         .filter(|(_, item)| {
-            item.editor.is_none() && item.edited.is_some_and(|at| at != item.created)
+            item.editor.is_none()
+                && item
+                    .edited
+                    .is_some_and(|at| at != item.created || !item.markers.is_empty())
         })
         .filter(|(_, item)| crate::markers_edit::number(&item.id, BIGID_DIGITS))
         .filter_map(|(at, item)| Some((item.id.parse::<u64>().ok()?, at)))
@@ -1187,7 +1191,12 @@ fn fill_editors(
                     }
                 }
                 issue::LastEdit::Suspect => filled = Filled::Unmatched,
-                issue::LastEdit::Never | issue::LastEdit::Refused => {}
+                issue::LastEdit::Never => {
+                    if item.edited == Some(item.created) && !item.markers.is_empty() {
+                        item.edited = None;
+                    }
+                }
+                issue::LastEdit::Refused => {}
             }
         }
         match page.next.filter(|_| page.more) {
@@ -1213,27 +1222,50 @@ enum Filled {
     Unanswered,
 }
 
+/// A marker is trusted only beside a numbered editor. An edited note whose
+/// history names nobody, or whose editor has no stable id, keeps its text
+/// but loses its markers; an unedited note has no provisional edit stamp and
+/// keeps its markers.
+fn strip_unvouched_markers(items: &mut [wit_site::Comment]) {
+    for item in items {
+        if item.edited.is_some()
+            && item
+                .editor
+                .as_ref()
+                .is_none_or(|editor| editor.id.is_none())
+        {
+            item.markers.clear();
+        }
+    }
+}
+
 /// The notes read, each edited one with its editor ([`fill_editors`]). Where
 /// an answered edit is not the one of the text its page gave, the notes are
 /// read once more by `again` and their editors asked once more, so an edit
 /// between the two questions is told with its own editor. What does not agree
 /// even then stays as the page gave it, edited at its time with no editor
-/// named. Where asking again has no answer, for the notes or for their
-/// editors, the first one stands.
+/// named, but without markers that no numbered editor vouches for. Where
+/// asking again has no answer, for the notes or for their editors, the first
+/// one stands, with the same marker hold.
 fn with_editors(
     host: &mut IssueAsk,
     number: u64,
     mut took: wit_site::TookComment,
     again: impl FnOnce(&mut IssueAsk) -> Option<wit_site::TookComment>,
 ) -> Result<wit_site::TookComment, Outcome> {
-    if fill_editors(host, number, &mut took.items)? != Filled::Unmatched {
+    let filled = fill_editors(host, number, &mut took.items)?;
+    strip_unvouched_markers(&mut took.items);
+    if filled != Filled::Unmatched {
         return Ok(took);
     }
     let Some(mut fresh) = again(host) else {
         return Ok(took);
     };
     Ok(match fill_editors(host, number, &mut fresh.items) {
-        Ok(Filled::Whole | Filled::Unmatched) => fresh,
+        Ok(Filled::Whole | Filled::Unmatched) => {
+            strip_unvouched_markers(&mut fresh.items);
+            fresh
+        }
         Ok(Filled::Unanswered) | Err(_) => took,
     })
 }
